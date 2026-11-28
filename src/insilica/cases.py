@@ -689,6 +689,15 @@ PRESETS['earth10'] = dict(PRESETS['earth9'], build=earth10, stress=[0.0] * 10,
                           air=dict(PRESETS['earth9']['air'], physics=dict(PRESETS['earth9']['air']['physics'], theta_stars=[500.0, 380.0, 330.0, 315.0, 305.0, 295.0, 208.0, 204.0, 200.0],
                                                                           cb_dp=5.0e3, ml_moist=1.0)))
 
+# V2-7b (#314, trial): earth10 over a four-layer ocean: the 700 m layer under the mixed layer (#313: warmed by the sunlight below the thin
+# mixed layer and its detrainment, cooled only back through it, so at the mixed layer's annual mean everywhere) split into an upper
+# thermocline to 185 m (the sunlight and the seasonal trade) and a lower thermocline to 740 m, which only deep winter mixed layers reach.
+# Free temperatures (not #171's classes); the density steps g alpha dT (alpha 2e-4/K) between WOA23's global sea means over 0-35, 35-185,
+# 185-740 m and below (18.2, 14.9, 8.1, 2.5 C), the layers started at the middle two; mixing across the interior interfaces kappa_d 1e-5
+# m^2/s (Ledwell et al. 1993)
+PRESETS['earth10o4'] = dict(PRESETS['earth10'], ocean=dict(PRESETS['earth10']['ocean'], gprime=(0.0065, 0.0133, 0.0111), h_layers=(50.0, 135.0, 555.0),
+                                                           T_layers=(288.05, 281.25), kappa_d=1e-5))
+
 PRESETS['earth7o8'] = dict(PRESETS['earth7'], ocean=dict(PRESETS['earth7']['ocean'], gprime=(0.0096, 0.0115, 0.0099, 0.0083, 0.0067, 0.0052, 0.0036),
                                                          h_layers=(50.0, 50.0, 75.0, 100.0, 150.0, 200.0, 400.0), T_layers=tuple(273.15 + t for t in _C8[:-1]),
                                                          T_deep=273.15 + _C8[-1], T_classes=tuple(273.15 + t for t in _C8), fw_local=1.0, kappa_h=1000.0,

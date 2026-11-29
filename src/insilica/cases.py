@@ -697,6 +697,13 @@ PRESETS['earth10'] = dict(PRESETS['earth9'], build=earth10, stress=[0.0] * 10,
 # m^2/s (Ledwell et al. 1993)
 PRESETS['earth10o4'] = dict(PRESETS['earth10'], ocean=dict(PRESETS['earth10']['ocean'], gprime=(0.0065, 0.0133, 0.0111), h_layers=(50.0, 135.0, 555.0),
                                                            T_layers=(288.05, 281.25), kappa_d=1e-5))
+# V2-7b (#316, trial): earth10o4 with the thermocline's cold supply (#315): the layers below the mixed layer as density classes at
+# the temperatures their density steps came from (14.9, 8.1, 2.5 C; salinities #198's way from WOA23: the volume mean within 2 K),
+# the mixed layer's water left behind joining the class of its density (subduction, #194), deep-water formation as the return of
+# kappa_d's upwelling (#163), the currents' buoyancy from the layers' own density (#166), the mixed layer reaching through emptied
+# classes (#170)
+PRESETS['earth10o4c'] = dict(PRESETS['earth10o4'], ocean=dict(PRESETS['earth10o4']['ocean'], T_classes=(288.05, 281.25, 275.65),
+                                                             S_classes=(35.63, 34.56, 34.69), det_class=1.0, dwf=1.0, eos_currents=1.0, reach=1.0))
 
 PRESETS['earth7o8'] = dict(PRESETS['earth7'], ocean=dict(PRESETS['earth7']['ocean'], gprime=(0.0096, 0.0115, 0.0099, 0.0083, 0.0067, 0.0052, 0.0036),
                                                          h_layers=(50.0, 50.0, 75.0, 100.0, 150.0, 200.0, 400.0), T_layers=tuple(273.15 + t for t in _C8[:-1]),

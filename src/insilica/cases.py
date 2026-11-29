@@ -704,6 +704,13 @@ PRESETS['earth10o4'] = dict(PRESETS['earth10'], ocean=dict(PRESETS['earth10']['o
 # classes (#170)
 PRESETS['earth10o4c'] = dict(PRESETS['earth10o4'], ocean=dict(PRESETS['earth10o4']['ocean'], T_classes=(288.05, 281.25, 275.65),
                                                              S_classes=(35.63, 34.56, 34.69), det_class=1.0, dwf=1.0, eos_currents=1.0, reach=1.0))
+# V2-7b (#319, trial): earth10o4 with the cold supply and free temperatures (#317: three fixed classes emptied into the mixed layer):
+# the mixed layer's water left behind joins the layer of its density among the layers as they are (det_class 2, ocn_subduct), deep-water
+# formation returning kappa_d's upwelling, the currents' buoyancy from the layers' own density; rivers and rain with their volume
+# (fw_local, #165: the virtual salt flux took the Ganges' and Irrawaddy's mouths to -1700 psu and 250 C under formation) and the
+# eddies' mixing along the layers (kappa_h, #164)
+PRESETS['earth10o4s'] = dict(PRESETS['earth10o4'], ocean=dict(PRESETS['earth10o4']['ocean'], det_class=2.0, dwf=1.0, eos_currents=1.0,
+                                                             fw_local=1.0, kappa_h=1000.0))
 
 PRESETS['earth7o8'] = dict(PRESETS['earth7'], ocean=dict(PRESETS['earth7']['ocean'], gprime=(0.0096, 0.0115, 0.0099, 0.0083, 0.0067, 0.0052, 0.0036),
                                                          h_layers=(50.0, 50.0, 75.0, 100.0, 150.0, 200.0, 400.0), T_layers=tuple(273.15 + t for t in _C8[:-1]),

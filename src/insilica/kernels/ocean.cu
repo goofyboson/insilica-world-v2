@@ -353,6 +353,37 @@ extern "C" __global__ void ocn_classes(int N, int L, const real* h, const real* 
   }
 }
 
+// Subduction with free temperatures (V2-7b, #319; det_class 2): the water the mixed layer left behind this mixing (v = -dm, at its
+// temperature T0 and salinity S0 then; the exchange put it into layer 1) joins the layer of its own density among the layers as they now
+// are (b0 at or below the midpoint of layers k-1 and k: layer k), not #194's fixed classes: winter water left at 30-60 degrees as the
+// mixed layer shoals in spring goes under the warmer thermocline water (the ventilated thermocline's cold supply, Luyten, Pedlosky &
+// Stommel 1983; Stommel 1979's demon: only the water the late-winter layer leaves stays down). Moved directly: layer 1 gives back
+// v T0 and v S0 and layer ks receives them; the layers between keep their water (their interfaces move only). Heat, salt and volume
+// exact. wx gets the interfaces' flux (moved with momentum by Layers.exchange), Tn and Sn every layer's new temperature and salinity.
+extern "C" __global__ void ocn_subduct(int N, int L, const real* h, const real* T, const real* S, const real* dm0, const real* T0s,
+                                       const real* S0s, real grav, real alpha, real alpha2, real beta, real hmin, const real* land,
+                                       real* wx, real* Tn, real* Sn) {
+  LOOP1(i, N)
+  for (int k = 0; k < L; k++) { const size_t o = (size_t)k * N + i; Tn[o] = T[o]; Sn[o] = S[o]; if (k < L - 1) wx[o] = 0; }
+  if ((land && land[i] > (real)0.5) || !(dm0[i] < 0) || L < 3) return;
+  const Eos q = {(real)1, alpha, alpha2, beta};
+  const real b0 = buoy(T0s[i], S0s[i], q);
+  int ks = 1;
+  for (int k = 2; k < L; k++) {
+    const size_t a = (size_t)(k - 1) * N + i, b = (size_t)k * N + i;
+    if (b0 <= (real)0.5 * (buoy(T[a], S[a], q) + buoy(T[b], S[b], q))) ks = k;
+  }
+  if (ks < 2) return;
+  const size_t o1 = (size_t)N + i, os = (size_t)ks * N + i;
+  const real v = fmin(-dm0[i], h[o1] - hmin);
+  if (!(v > 0)) return;
+  Tn[o1] = (h[o1] * T[o1] - v * T0s[i]) / (h[o1] - v);
+  Sn[o1] = (h[o1] * S[o1] - v * S0s[i]) / (h[o1] - v);
+  Tn[os] = (h[os] * T[os] + v * T0s[i]) / (h[os] + v);
+  Sn[os] = (h[os] * S[os] + v * S0s[i]) / (h[os] + v);
+  for (int k = 1; k < ks; k++) wx[(size_t)k * N + i] = -v;
+}
+
 // seq (#170): upward moves from the bottom interface up, downward from the top down, each at its donor's salinity as it stands then,
 // so water passing through a layer in one step carries its own salt, not the passed layer's (as xch_edge does for momentum)
 extern "C" __global__ void ocn_xch_salt(int N, int L, const real* wx, const real* h, real* S, int seq) {

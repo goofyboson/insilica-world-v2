@@ -143,7 +143,7 @@ class Ocean:
         self.mix_every = int(round(ratio))
         k = lambda n: dg.kernel(n, 'ocean.cu')
         self.k = {n: k(n) for n in ('couple_stress', 'ek_spread', 'ocn_column', 'ocn_cap', 'ocn_overturn', 'ocn_pen', 'ocn_fresh', 'ocn_xch_salt',
-                                    'ocn_heat', 'ocn_ground', 'land_column', 'ocn_diffuse', 'ocn_sigma', 'ocn_classes',
+                                    'ocn_heat', 'ocn_ground', 'land_column', 'ocn_diffuse', 'ocn_sigma', 'ocn_classes', 'ocn_subduct',
                                     'ice_flux', 'ice_limit', 'ice_move')}
         self._iF = None
         if c['ice_drift'] > 0:
@@ -159,6 +159,8 @@ class Ocean:
         if c['eos_currents'] > 0:                                # (#166) the currents feel each layer's own density
             self.core.sig, self.core.zm = z(L, N), z(L, N)
         self._Tn, self._Sn = z(L, N), z(L, N)                   # (ocn_diffuse's out)
+        if c['det_class'] >= 2:                                 # (#319) subduction with free temperatures: the mixed layer's T, S at the mixing, the move
+            self._T0s, self._S0s, self._ws, self._Tss = z(N), z(N), z(L - 1, N), z(L, N)
         self._du, self.shear = (z(E), z(N)) if c["ri_b"] > 0 else (None, None)   # (#168) the velocity jump at the mixed layer's base
         self.conv = None                                        # the currents' heat convergence, when tracked
         self.k['cell_speed'] = dg.kernel('cell_speed', 'air.cu')
@@ -279,8 +281,22 @@ class Ocean:
                                                self.Tc if (self.Tc is not None and c['det_class'] > 0) else NULL, R(c['det_class']),
                                                self.Sc if self.Sc is not None else NULL))
         seq = c['reach'] > 0
+        sub = c['det_class'] >= 2 and self.Tc is None and self.L >= 3
+        if sub:
+            if getattr(self, '_T0s', None) is None:              # (switched on after the build)
+                self._T0s, self._S0s, self._ws, self._Tss = (cp.zeros_like(self.T[0]), cp.zeros_like(self.T[0]),
+                                                             cp.zeros_like(self.wx), cp.zeros_like(self.T))
+            cp.copyto(self._T0s, self.T[0])
+            cp.copyto(self._S0s, self.S[0])
         self.k['ocn_xch_salt'](*grid_dims(g.N), (i32(g.N), i32(self.L), self.wx, self.h, self.S, i32(1 if seq else 0)))
         self.core.exchange(self.wx, self.h, self.u, self.M, self.T, seq=seq)
+        if sub:                                                 # (#319) the water left behind joins the layer of its density
+            self.k['ocn_subduct'](*grid_dims(g.N), (i32(g.N), i32(self.L), self.h, self.T, self.S, self.wx[0], self._T0s, self._S0s) + self.eos()
+                                  + (R(c['hmin']), self._land(), self._ws, self._Tn, self._Sn))
+            cp.copyto(self._Tss, self.T)
+            self.core.exchange(self._ws, self.h, self.u, self.M, self._Tss)
+            cp.copyto(self.T, self._Tn)
+            cp.copyto(self.S, self._Sn)
         if self.Tc is not None:                                 # (#169) water crossing into the class its density now belongs to
             self.k['ocn_classes'](*grid_dims(g.N), (i32(g.N), i32(self.L), self.h, self.T, self.S, self.Tc) + self.eos()
                                   + (R(c['S_ref']), R(c['hmin']), R(271.0), self._land(), self._wc, self._Tn, self._Sn, R(c['classes_top']),

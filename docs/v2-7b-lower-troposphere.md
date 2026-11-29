@@ -205,6 +205,25 @@ Ledwell et al. 1993). The tropics' 12 °C at 35–740 m is that subducted water.
 - **The lower thermocline warming over the spin-up** as the 700 m layer does now, if 4a finds a cause the split does not remove.
 - **Run time:** small (one more ocean layer; the ocean's step is hourly).
 
+**Measured (#314, #315).** The trial, `earth10o4`, got the lower thermocline right (8.6 °C against 9.2), but the upper one
+warmed to the mixed layer's 26.8 °C and thickened from 135 m to 321 m in the tropics. EARTH failed narrowly, with OLR at −5.1%.
+
+The trace (#315) shows four things:
+- **The upper thermocline repeats #313's budget.** Sunlight below the mixed layer gives it +19.7 W/m², and detrainment gives +7.5.
+  Its only loss is overturning into the mixed layer, −27.5. Nothing brings it cold water.
+- **The lower thermocline is isolated.** Every term is under 1.7 W/m², so its 8.6 °C is the WOA23 start kept, not a balance.
+- **The layers drain upward.** `kappa_d` lifts water across every interface, but no water goes down: `dwf` is off, and with
+  `det_class` off detrainment always goes into layer 1. The mixed layer gains 1.7 m/yr, and the upper thermocline holds 130 m
+  more water than it started with.
+- **The currents use fixed density steps.** With `eos_currents` off, they ignore the layers' actual temperatures.
+
+The missing physics is the thermocline's cold supply:
+- **Subduction:** winter mixed-layer water joins the class of its own density (`det_class`, #194).
+- **Deep-water formation:** it returns the upwelling (`dwf`, #163).
+- **The currents' buoyancy:** taken from the layers' temperatures (#166).
+
+All three exist as switches. A trial would turn them on in `earth10o4`, after the owner's go.
+
 ## 4. Part 3: the new Earth
 
 A preset with the stage's switches on, its own cached equilibrium (the test's procedure: 3 coupled years, 5 × (1 + 20),

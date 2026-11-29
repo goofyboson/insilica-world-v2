@@ -688,6 +688,9 @@ def earth10(g, f=0.2):
 PRESETS['earth10'] = dict(PRESETS['earth9'], build=earth10, stress=[0.0] * 10,
                           air=dict(PRESETS['earth9']['air'], physics=dict(PRESETS['earth9']['air']['physics'], theta_stars=[500.0, 380.0, 330.0, 315.0, 305.0, 295.0, 208.0, 204.0, 200.0],
                                                                           cb_dp=5.0e3, ml_moist=1.0)))
+# V2-7 (#321, trial): earth10 with warm clouds' typical water content uncapped (cw_warm, #320: the tropical sea's cloud effect within
+# 3 W/m^2 of CERES under the observed sea, from 6-8 too bright)
+PRESETS['earth10w'] = dict(PRESETS['earth10'], air=dict(PRESETS['earth10']['air'], physics=dict(PRESETS['earth10']['air']['physics'], cw_warm=1.0)))
 
 # V2-7b (#314, trial): earth10 over a four-layer ocean: the 700 m layer under the mixed layer (#313: warmed by the sunlight below the thin
 # mixed layer and its detrainment, cooled only back through it, so at the mixed layer's annual mean everywhere) split into an upper

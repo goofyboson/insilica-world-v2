@@ -1361,6 +1361,10 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
   }
   evap[i] = E;
   tsurf[i] = tsk;
+#ifdef VAPDIAG
+  // (diagnostics, #321: each layer's radiative heating qrad and the sensible heat it takes, W/m^2, rows 40 L + k and 41 L + k)
+  if (dgo) for (int k = 0; k < L; k++) { dgo[(size_t)(40 * L + k) * N + i] = qrad[k]; dgo[(size_t)(41 * L + k) * N + i] = H * wbl[k] / mb; }
+#endif
 
   SNAP(1)
   // ---- heating as potential temperature ----

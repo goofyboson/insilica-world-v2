@@ -755,13 +755,31 @@ __device__ real cu_top_env(int L, const real* mu, const real* th, const real* q,
   for (int k = 0; k < L; k++) { pm[k] = acc + (real)0.5 * P.grav * mu[k]; acc += P.grav * mu[k]; }
   const real pb = pm[bot] - (real)0.5 * P.grav * mu[bot];
   real thp = th[bot], qp = q[bot], d0 = 0, t0 = thp;
+  // (cu_env 2: the theta the plume meets inside each layer above the mixed layer, linear in pressure from its bottom edge to its top edge,
+  // the bottom edge the top of the layer below (the mixed layer's own theta first), the top such that the layer's mean is its theta: a
+  // layer holding the inversion's air is cool at its bottom and warm at its top, not its mean throughout)
+  real eb[LMAX], et[LMAX];
+  if (P.cu_env > (real)1.5) {
+    real b_ = th[bot];
+    for (int k = bot - 1; k >= 0; k--) { eb[k] = b_; et[k] = fmax(b_, 2 * th[k] - b_); b_ = et[k]; }
+  }
   for (int s_ = 1; s_ <= 16; s_++) {
     const real p = fmax(pb - P.cu_dp * s_ / 16, (real)1000);
     condense(thp, qp, P.cp * FPOW(p / P.p0, P.kappa), p, P);
+    real te;
+    if (P.cu_env > (real)1.5) {
+      int k = bot - 1;                                             // (the layer holding p: its top pm - mu g / 2 <= p)
+      while (k > 0 && pm[k] - (real)0.5 * P.grav * mu[k] > p) k--;
+      const real ptk = pm[k] - (real)0.5 * P.grav * mu[k], pbk = pm[k] + (real)0.5 * P.grav * mu[k];
+      const real f = pbk > ptk ? fmin((real)1, fmax((real)0, (pbk - p) / (pbk - ptk))) : (real)1;
+      te = eb[k] + f * (et[k] - eb[k]);
+    } else {
     int j = bot;                                                   // (the layer mid-points bracketing p: pm[j-1] <= p < pm[j])
     while (j > 1 && pm[j - 1] > p) j--;
     const real f = pm[j] > pm[j - 1] ? fmin((real)1, fmax((real)0, (pm[j] - p) / (pm[j] - pm[j - 1]))) : (real)1;
-    const real te = th[j] + f * (th[j - 1] - th[j]), d = thp - te;
+    te = th[j] + f * (th[j - 1] - th[j]);
+    }
+    const real d = thp - te;
     if (d < 0) return s_ == 1 ? thp : t0 + (thp - t0) * d0 / (d0 - d);
     d0 = d; t0 = thp;
   }

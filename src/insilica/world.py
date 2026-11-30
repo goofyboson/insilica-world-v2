@@ -97,7 +97,8 @@ class World:
                            stress=P.get('stress', spec.get('stress', 0.0)),
                            nu4=nu4, floor=floor, rotation=P.get('rotation', 1.0),
                            div_damp=P.get('div_damp', DIV_DAMP),
-                           air=dict(t_ref=self.air.get('t_ref', 288.0), cp=self.gas['cp'], kappa=self.gas['kappa'], rd=self.gas['rd']) if self.air else None,
+                           air=dict(t_ref=self.air.get('t_ref', 288.0), cp=self.gas['cp'], kappa=self.gas['kappa'], rd=self.gas['rd'],
+                                    hyb_n=int((P.get('hybrid', self.air.get('hybrid')) or {}).get('n', 0))) if self.air else None,
                            vmix=P.get('vmix', spec.get('vmix', 0.0)),
                            ri_mix=P.get('ri_mix', spec.get('ri_mix', 0.0)),
                            iface=visc4(self.grid, P.get('iface_U', spec.get('iface_U', IFACE_U if spec.get('air') else 0.0))),
@@ -130,6 +131,9 @@ class World:
                             air_cia=list(self.gas['rad']['cia']))                   # (#226) its radiation
             if self.gas_on:                                                               # (#217) the column records its moves
                 phys['air_defs'] = list(phys.get('air_defs') or []) + ['-DGASX']
+            hyb = P.get('hybrid', self.air.get('hybrid'))                             # (V2-7 H1, #349) terrain-following layers at the bottom
+            if hyb:
+                phys['hyb_n'] = float(hyb['n'])
             self.physics = AirPhysics(self.dg, self.L, phys, mean_sun=P.get('mean_sun', self.air.get('mean_sun', False)),
                                       forcing=self.air.get('forcing', 'radiation'),
                                       longwave=P.get('longwave', self.air.get('longwave', 'gray')))
@@ -158,8 +162,15 @@ class World:
                 if self.physics.p['cloud'] > 0:              # cloud water per layer (kg/kg), #95
                     self.cw = cp.zeros_like(self.q)
                     self.STATE = self.STATE + ('cw',)
+            self.hyb = None
+            if hyb:
+                from .hybrid import Hybrid
+                if self.gas_on:
+                    raise ValueError('the hybrid remap does not carry the gas tracers yet (H2)')
+                self.hyb = Hybrid(self.dg, self.L, hyb['n'], hyb['top'], hyb['frac'], floor, self.grav, self.gas['cp'], self.gas['kappa'])
         else:
             self.moist = False
+            self.hyb = None
         # Land (V2-4a, #84): a mask from the preset, with a soil bucket whose capacity grows with height (v1's rule)
         land = spec['land'](self.grid) if spec.get('land') is not None else None
         self.land = self.soil = self.soilcap = self.cap = self.pond = self.snow = self.routing = self.mouth = None
@@ -416,6 +427,9 @@ class World:
                 self.sea.accumulate(self.dt, self.physics.evap, self.physics.rain, self.ice, self.mouth)
             if self.L > 1:
                 self.core.exchange(self.physics.wx, self.h, self.u, self.M, self.psi, theta=self.theta)
+                if self.hyb is not None:                   # (H1, #349) the terrain-following layers' shares restored, with their air's theta,
+                    self.hyb.remap(self.h, self.theta, self.q if self.moist else None, self.cw if self.moist else None)   # vapor, water, wind
+                    self.core.exchange(self.hyb.wx, self.h, self.u, self.M, self.psi, theta=self.theta, visc=False)
                 if self.gas_on:                            # (#217) the exchange's own moves already carried them in the column; their sources
                     gN, i32, R = grid_dims(self.grid.N), np.int32, self.dg.dtype.type
                     G = i32(len(GAS_TRACERS))

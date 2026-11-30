@@ -11,7 +11,7 @@
 // (LMAX layers at most); the others take the layer from blockIdx.y.
 
 typedef REAL real;
-#define LMAX 10
+#define LMAX 16
 // Division by a fixed grid quantity (cell area, edge spacing, vertex area): mixed precision passes its stored reciprocal
 // and multiplies, one 64-bit operation for a division's many (#106); the 64-bit reference divides as before.
 #if defined(MIXED)
@@ -117,7 +117,7 @@ extern "C" __global__ void lay_bern(int N, int E, int L, const real* h, const re
 // above interface m), so B_k = M_k - Phi_k + K_k (decision #55).
 extern "C" __global__ void air_bern(int N, int E, int L, const real* h, const real* u, const real* theta, const real* b,
                                     real grav, real cp, real kappa, real p0, const real* S, const int* cellEdge, const real* le,
-                                    const real* de, const real* areaCell, real* B, real* pibar) {
+                                    const real* de, const real* areaCell, real* B, real* pibar, int nh) {
   LOOP1(i, N)
   // one pow per interface: x_k = (p_k / p0)^kappa; then pi_k = cp x_k and p^(kappa+1) / p0^kappa = p x
   real xb[LMAX];
@@ -136,7 +136,31 @@ extern "C" __global__ void air_bern(int N, int E, int L, const real* h, const re
   real M = grav * b[i] + theta[(size_t)(L - 1) * N + i] * cp * xb[L - 1];
   real Mk[LMAX];
   Mk[L - 1] = M;
-  for (int k = L - 2; k >= 0; k--) {
+  int k1 = L - 2;
+  if (nh > 0) {
+    // (H1, #349) the terrain-following layers: their air's theta varies through each (the layers sit at different heights over the
+    // ground), so the hydrostatic height is integrated with theta linear in Exner between the interfaces (each the mean of the layers
+    // beside it; the ground's and the zone top's the layer's own), and the force taken at the layer's mass-mean Exner pibar:
+    // -grad Phi_m - theta grad pibar, as -grad M_k + pibar grad theta with M_k = Phi_m + theta_k pibar_k. The theta layer just above
+    // the zone too: its lower edge is the zone's top, not an isentrope, so its air spans theta from there to its upper edge
+    real Phi = grav * b[i];
+    const int kl = L - nh - 1 >= 1 ? L - nh - 1 : L - nh;           // (the lowest layer done so: the transition layer where one is above it)
+    for (int k = L - 1; k >= kl; k--) {
+      const real tk = theta[(size_t)k * N + i];
+      const real tb = k == L - 1 ? tk : (real)0.5 * (tk + theta[(size_t)(k + 1) * N + i]);
+      const real tt = k == 0 ? tk : (real)0.5 * (tk + theta[(size_t)(k - 1) * N + i]);
+      const real pib = cp * xb[k], pit = k > 0 ? cp * xb[k - 1] : (real)0, pim = pibar[(size_t)k * N + i];
+      const real Pm = Phi + (real)0.5 * (tb + tk) * (pib - pim);
+      Mk[k] = Pm + tk * pim;
+      Phi = Pm + (real)0.5 * (tk + tt) * (pim - pit);
+    }
+    // the theta layers above from there: Montgomery's at the lowest one's bottom, then as before
+    const int kz = kl - 1;
+    if (kz >= 0) M = Phi + theta[(size_t)kz * N + i] * cp * xb[kz];
+    if (kz >= 0) Mk[kz] = M;
+    k1 = kz - 1;
+  }
+  for (int k = k1; k >= 0; k--) {
     M = M + (theta[(size_t)k * N + i] - theta[(size_t)(k + 1) * N + i]) * cp * xb[k];
     Mk[k] = M;
   }

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .constants import CP_DRY, GRAV, KAPPA, OMEGA, P0, R_PLANET, SOIL_DZ
+from .constants import CP_DRY, GRAV, KAPPA, OMEGA, P0, R_DRY, R_PLANET, SOIL_DZ
 from .grid import planet_of
 
 
@@ -866,3 +866,94 @@ def _mars_preset():
 # (step 4, #236: with CO2 frost)
 PRESETS['mars'] = _mars_preset()
 PRESETS['mars_flat'] = dict(PRESETS['mars'], build=mars_build)
+
+
+# ---- V2-7 H1 (#349; docs/v2-7-hybrid-plan.md): hybrid air layers, terrain-following at the bottom, theta layers above ----
+HYB_N, HYB_TOP = 6, 0.22                            # six layers over the column's lowest 22% of its mass
+HYB_FRAC = tuple(x / 220.0 for x in (55.0, 50.0, 40.0, 30.0, 25.0, 20.0))   # top to bottom: ~55 ... 20 hPa at 1000 hPa
+HYBRID = dict(n=HYB_N, top=HYB_TOP, frac=HYB_FRAC)
+
+
+def _hs_drag_shares(edges_sigma):
+    """Held & Suarez's friction k_f max(0, (sigma - 0.7) / 0.3), integrated over each layer's sigma span [a, b]: its share of the
+    whole (the column integral is 0.15 of k_f M, SURFACE_DRAG)."""
+    F = lambda s: np.where(s > 0.7, (s - 0.7) ** 2 / 0.6, 0.0)
+    return [float((F(b) - F(a)) / 0.15) for a, b in edges_sigma]
+
+
+def held_suarez_hyb(g, seed=1):
+    """Held & Suarez's start (held_suarez) made hybrid: its two theta layers over HYB_N terrain-following layers holding the lowest
+    HYB_TOP of each column (hybrid.split)."""
+    from .hybrid import split
+    h, b, u, x = held_suarez(g, seed)
+    hn, tn, _, un = split(h, x['theta'], HYB_N, HYB_TOP, HYB_FRAC, u=u, eI=g.eI)
+    return hn, b, un, dict(x, theta=tn)
+
+
+_HS_SIG = [(0.0, 0.5), (0.5, 1 - HYB_TOP)] + [(1 - HYB_TOP + HYB_TOP * sum(HYB_FRAC[:j]), 1 - HYB_TOP + HYB_TOP * sum(HYB_FRAC[:j + 1])) for j in range(HYB_N)]
+PRESETS['held_suarez_hyb'] = dict(PRESETS['held_suarez'], build=held_suarez_hyb,
+                                  stress=[SURFACE_DRAG * s for s in _hs_drag_shares(_HS_SIG)],
+                                  air=dict(PRESETS['held_suarez']['air'], hybrid=HYBRID,
+                                           physics=dict(theta_stars=lambda g: [held_suarez_theta_star(g)] * (1 + HYB_N))))   # (the zone's are the remap's)
+
+
+def _std_theta():
+    """The US Standard Atmosphere (1976) to 32 km: pressure (Pa, increasing) and potential temperature (K) on a fine grid."""
+    z = np.linspace(0.0, 32.0e3, 3201)
+    T = np.where(z < 11e3, 288.15 - 6.5e-3 * z, np.where(z < 20e3, 216.65, 216.65 + 1e-3 * (z - 20e3)))
+    lnp = np.log(101325.0) - np.concatenate([[0.0], np.cumsum(GRAV / (R_DRY * 0.5 * (T[1:] + T[:-1])) * np.diff(z))])
+    p = np.exp(lnp)
+    th = T * (P0 / p) ** KAPPA
+    return p[::-1], th[::-1], z[::-1], T[::-1]
+
+
+REST_STARS = (500.0, 380.0, 330.0, 315.0, 305.0, 295.0)
+
+
+def rest_theta(g, hybrid=True, stars=REST_STARS):
+    """REST (H1, #349): the US Standard Atmosphere at rest over Earth's terrain. Theta layers between REST_STARS (the top layer from
+    the top of the air, its theta above 500 K taken as the 32 km air's), each the mass-weighted theta of the standard air between its
+    edges, cut at the ground (the surface pressure the standard air has at the ground's height); with `hybrid`, the lowest HYB_TOP of
+    each column sliced into HYB_N terrain-following layers. Layers emptied by the cut hold the floor (10 kg/m^2), at their edge theta."""
+    from .hybrid import split
+    _, b, _ = earth_land(g)
+    p, th, z, T = _std_theta()
+    zz = np.maximum(b, 0.0)
+    ps = np.interp(-zz, -z, p)                       # (the standard air's pressure at the ground's height)
+    pe = [0.0] + [float(np.interp(-s, -th, p)) for s in stars]   # (the edges' pressures, theta falling with pressure)
+    L = len(stars) + 1
+    N = g.N
+    pp = np.concatenate([[0.0], p])
+    tt = np.concatenate([[th[0]], th])
+    cum = np.concatenate([[0.0], np.cumsum(0.5 * (tt[1:] + tt[:-1]) * np.diff(pp))])   # (the integral of theta over pressure)
+    mean = lambda lo, hi: np.where(hi > lo + 1e-6, (np.interp(hi, pp, cum) - np.interp(lo, pp, cum)) / np.maximum(hi - lo, 1e-6), np.nan)
+    floor = 10.0
+    # (with `hybrid` the theta layers end at the zone's top, the column's lowest HYB_TOP; the zone's layers from the profile itself)
+    bot = ps * (1 - HYB_TOP) if hybrid else ps
+    h, tl = np.zeros((L, N)), np.zeros((L, N))
+    for k in range(L):
+        lo = np.minimum(pe[k], bot)
+        hi = np.maximum(np.minimum(pe[k + 1] if k + 1 < L else 2e5, bot), lo)
+        h[k] = (hi - lo) / GRAV
+        tl[k] = np.where(hi > lo + 1e-6, mean(lo, hi), stars[min(k, L - 2)])
+    if hybrid:
+        e = [bot]
+        for f in HYB_FRAC:
+            e.append(e[-1] + f * HYB_TOP * ps)
+        e[-1] = ps
+        h = np.concatenate([h, np.stack([(e[j + 1] - e[j]) / GRAV for j in range(HYB_N)])])
+        tl = np.concatenate([tl, np.stack([mean(e[j], e[j + 1]) for j in range(HYB_N)])])
+    empty = h < floor
+    for k in range(h.shape[0] - 2, -1, -1):                     # (an emptied layer at the theta of the air below it: no inverted floor layer)
+        tl[k] = np.where(empty[k], np.maximum(tl[k], tl[k + 1]), tl[k])
+    h = np.where(empty, floor, h)
+    return h, b, np.zeros((h.shape[0], g.E)), dict(theta=tl, Ts=np.full(N, 288.0))
+
+
+PRESETS['rest_hyb'] = dict(build=lambda g: rest_theta(g, True), dt=lambda n: 900.0 * 2.0 ** (5 - n), visc4_U=15.0, tracer=False,
+                           stress=0.0, air=dict(AIR, forcing='none', physics=dict(theta_stars=list(REST_STARS) + [295.0] * HYB_N), hybrid=HYBRID))
+# (the hybrid's theta layers start above the zone: no theta* below the standard air's at its top, ~305 K)
+PRESETS['rest_hyb5'] = dict(PRESETS['rest_hyb'], build=lambda g: rest_theta(g, True, REST_STARS[:5]),
+                            air=dict(PRESETS['rest_hyb']['air'], physics=dict(theta_stars=list(REST_STARS[:5]) + [305.0] * HYB_N)))
+PRESETS['rest_theta'] = dict(build=lambda g: rest_theta(g, False), dt=lambda n: 900.0 * 2.0 ** (5 - n), visc4_U=15.0, tracer=False,
+                             stress=0.0, air=dict(AIR, forcing='none', physics=dict(theta_stars=list(REST_STARS))))

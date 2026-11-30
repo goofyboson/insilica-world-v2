@@ -27,7 +27,7 @@ import numpy as np
 from .constants import CP_DRY, GRAV, KAPPA, P0, R_DRY
 from .gpu import NULL, grid_dims
 
-LMAX = 10
+LMAX = 16
 FAST_COURANT = 0.5          # fast sub-step: tau·√(gH)/d_min ≤ this
 DIV_DAMP = 0.1              # divergence damping of the fast mode (decision #28)
 
@@ -64,6 +64,7 @@ class Layers:
         self.stress = cp.asarray(np.broadcast_to(np.asarray(stress, dtype=float), (layers,)), dtype=dt)
         self.fV = dg.fV * rotation
         self.air = air
+        self.hyb_n = int((air or {}).get('hyb_n', 0))     # (H1, #349) terrain-following layers at the bottom: their own hydrostatics in air_bern
         # the dry air's constants (#216: a world's own gases; else cp 1004.6, kappa, R 287.04)
         self.cpa, self.kap, self.rda = (air or {}).get('cp', CP_DRY), (air or {}).get('kappa', KAPPA), (air or {}).get('rd', R_DRY)
         self.vmix = vmix                    # interfacial stress coefficient c (decision #39), h-units/s
@@ -141,7 +142,7 @@ class Layers:
         cL, eL = grid_dims(g.N, L), grid_dims(g.E, L)
         if self.air:
             k['air_bern'](*c1, (N, E, i32(L), hs, us, theta, self.b, R(self.grav), R(self.cpa), R(self.kap), R(P0), self.S,
-                                g.cellEdge, g.le, g.de, g.rA, self.B, self.pibar))
+                                g.cellEdge, g.le, g.de, g.rA, self.B, self.pibar, i32(self.hyb_n)))
         else:
             k['lay_bern'](*c1, (N, E, i32(L), hs, us, self.b, self.gp, g.cellEdge, g.le, g.de, g.areaCell, self.B,
                                 self.sig if self.sig is not None else NULL, self.zm if self.sig is not None else NULL,
@@ -248,17 +249,18 @@ class Layers:
         self.k['vmix_heat'](*grid_dims(g.N), (i32(g.N), i32(self.L), h, self.dissI, g.cellEdge, g.le, g.de, g.areaCell, R(self.grav),
                                               R(self.cpa), R(self.kap), R(P0), theta))
 
-    def exchange(self, wx, h, u, M, psi, theta=None, seq=False):
+    def exchange(self, wx, h, u, M, psi, theta=None, seq=False, visc=True):
         """Move thickness wx (L−1, N; m, positive upward across the interface below layer k) between layers with
         its tracer and momentum, conservatively (upwind). The caller keeps donors above the floor. For air (theta
         given) the kinetic energy the momentum mixing removed warms the column (decision #73), with the last step's ∇⁴
-        viscosity loss (#81), and a nearly empty layer takes its neighbours' wind (#83)."""
+        viscosity loss (#81; visc False: not again, for a second exchange in the step, the hybrid remap's, #349), and a nearly empty layer
+        takes its neighbours' wind (#83)."""
         g, k, i32 = self.dg, self.k, np.int32
         hold = self.hold
         cp.copyto(hold, h)
         heat = self.air and theta is not None
         k['xch_cell'](*grid_dims(g.N), (i32(g.N), i32(self.L), wx, g.areaCell, h, M, psi, i32(1 if seq else 0)))
-        v4 = heat and self.nu4 != 0
+        v4 = heat and self.nu4 != 0 and visc
         k['xch_edge'](*grid_dims(g.E), (i32(g.N), i32(g.E), i32(self.L), wx, hold, g.eI, g.eJ, u, self.diss if heat else NULL,
                                          self.L2 if v4 else NULL, self.real(self.nu4dt if v4 else 0.0),
                                          self.real(self.thin_wind if heat else 0.0), self.real(self.floor)))

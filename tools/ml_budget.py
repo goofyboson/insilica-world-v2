@@ -33,7 +33,7 @@ def main(path, days=10.0, observed=False, spin=30, pars=(), up=0):
             w.step(day, graph=False); relax()
     p.k['air_column'] = w.dg.kernel('air_column', 'air.cu', (f'-DNL={L}', '-DVAPDIAG', '-DHEATDIAG'))
     base = 5 * L - 2
-    p.dgo = cp.zeros((42 * L + 2, g.N))
+    p.dgo = cp.zeros((52 * L + 48, g.N))   # (every VAPDIAG row, the deep plume's to 51L + 46)
     cp_, Lv, p0, kap = float(p.p['cp']), 2.5e6, 1e5, float(p.p['kappa'])
     acc = cp.zeros((2, len(STAGES), g.N)); state = {}
     def ml():                                                     # (the layer's mu, theta, q and Exner now)

@@ -1,6 +1,6 @@
 """The deep plume layer by layer (V2-7, SPEC #326): air_column compiled with -DVAPDIAG writes, per cell, the layer the deep plume stops in, its
-theta there, its buoyancy sum, its top pressure, its root vapor, its mass after the closure (rows 42L+2..42L+7) and, at each layer's top, its theta,
-vapor and mass (42L+8.., 43L+8.., 44L+8..). Under WOA23's sea (relaxed daily): 30 days, then 3 days; the plumes that reach layer 2, 10S-10N sea,
+theta there, its buoyancy sum, its top pressure, its root vapor, its mass after the closure (rows 48L+40..48L+45) and, at each layer's top, its theta,
+vapor and mass (48L+46.., 49L+46.., 50L+46..). Under WOA23's sea (relaxed daily): 30 days, then 3 days; the plumes that reach layer 2, 10S-10N sea,
 mass-flux weighted, against the undiluted (the mixed layer's theta and root vapor lifted pseudo-adiabatically to the same pressure).
 Usage: python tools/plume_trace.py <saved world .iw2> [key=value air parameters]"""
 import sys, numpy as np, cupy as cp
@@ -17,7 +17,7 @@ def relax():
 for d in range(30):
     w.step(day); relax()
 ph.k['air_column'] = w.dg.kernel('air_column', 'air.cu', (f'-DNL={L}', '-DVAPDIAG'))
-ph.dgo = cp.zeros((45 * L + 8, g.N))
+ph.dgo = cp.zeros((52 * L + 48, g.N))   # (every VAPDIAG row, the deep plume's to 51L + 46)
 lat = np.degrees(g.lat); A = g.areaCell; sea = ~land & (np.abs(lat) < 10)
 def qs(T, p):
     e = np.where(T > 273.15, 611.2 * np.exp(17.67 * (T - 273.15) / (T - 29.65)), 611.2 * np.exp(22.46 * (T - 273.15) / (T - 0.53)))
@@ -39,13 +39,13 @@ for t in range(3 * day):
     w.step(1, graph=False)
     if t % 3: continue
     d = ph.dgo.get()
-    kd = d[42 * L + 2][sea].astype(int); mc = d[42 * L + 7][sea]; act = (kd == 2) & (mc > 0)
+    kd = d[48 * L + 40][sea].astype(int); mc = d[48 * L + 45][sea]; act = (kd == 2) & (mc > 0)
     if not act.any(): continue
     wt = (A[sea] * mc)[act]
-    tp = d[42 * L + 8:43 * L + 8][:, sea][:, act]; qp = d[43 * L + 8:44 * L + 8][:, sea][:, act]; Mp = d[44 * L + 8:45 * L + 8][:, sea][:, act]
+    tp = d[48 * L + 46:49 * L + 46][:, sea][:, act]; qp = d[49 * L + 46:50 * L + 46][:, sea][:, act]; Mp = d[50 * L + 46:51 * L + 46][:, sea][:, act]
     th = w.theta.get()[:, sea][:, act]; q = w.q.get()[:, sea][:, act]
     pb = (cp.cumsum(w.h, 0) * 9.80665).get()[:, sea][:, act]; ptop = pb - (w.h.get()[:, sea][:, act] * 9.80665)   # (each layer's top)
-    q0 = d[42 * L + 6][sea][act]
+    q0 = d[48 * L + 44][sea][act]
     for k in range(2, bot):
         T = tp[k] * (ptop[k] / 1e5) ** 0.2857
         te = tp[k] * np.exp(2.5e6 * qp[k] / (1004 * T))

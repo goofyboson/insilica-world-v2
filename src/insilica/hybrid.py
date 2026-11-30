@@ -20,8 +20,28 @@ class Hybrid:
         self.k = dg.kernel('hyb_remap', 'hybrid.cu')
         self.efix = 1
         self.stars = None                             # (the interfaces' theta*, from the top: where the zone's surplus belongs)
+        self.mixing, self.kmin, self.cx = 0, 0.1, None    # (H2, #353) the boundary layer's eddy diffusion: on, its floor (m^2/s)
         self.plm = 1                                  # (#351) the slabs on the donors' limited linear profiles (0: upwind)
         self.relax = 1.0                              # (the share of the way back to the shares each step; 1: all)
+
+    def mix(self, w):
+        """(H2, #353) The boundary layer's eddy diffusion through the zone (hyb_mix, hyb_mix_u): theta, vapor, cloud water and the winds,
+        the winds' lost kinetic energy back as heat; self.hbl the boundary layer's depth (m)."""
+        g, i32, R = self.dg, np.int32, self.dg.dtype.type
+        ph = w.physics
+        if self.cx is None:
+            self.cx = cp.zeros((self.L, g.N))
+            self.hbl = cp.zeros(g.N)
+            self.dissm = cp.zeros(g.E)
+            self.km = g.kernel('hyb_mix', 'hybrid.cu')
+            self.kmu = g.kernel('hyb_mix_u', 'hybrid.cu')
+        self.km(*grid_dims(g.N), (i32(g.N), i32(self.L), i32(self.n), R(self.grav), R(self.cp), R(self.kappa), R(P0), R(w.gas['rd']), R(w.dt),
+                                  R(self.kmin), w.h, w.theta, w.q if w.moist else NULL, w.cw if (w.moist and w.cw is not None) else NULL, w.Ts,
+                                  ph.ch if getattr(ph, 'ch', None) is not None else NULL, ph.cd if getattr(ph, 'cd', None) is not None else NULL,
+                                  ph.uabs, ph.evap if w.moist else NULL, self.cx, self.hbl))
+        self.kmu(*grid_dims(g.E), (i32(g.N), i32(g.E), i32(self.L), i32(self.n), R(w.dt), w.h, self.cx, g.eI, g.eJ, w.u, self.dissm))
+        w.core.k['vmix_heat'](*grid_dims(g.N), (i32(g.N), i32(self.L), w.h, self.dissm, g.cellEdge, g.le, g.de, g.areaCell, R(self.grav),
+                                                R(w.core.cpa), R(w.core.kap), R(P0), w.theta))
 
     def remap(self, h, theta, q=None, cw=None):
         """Theta, vapor and cloud water moved (in place); self.wx the mass moved up across each interface, for Layers.exchange."""

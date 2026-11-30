@@ -120,3 +120,130 @@ extern "C" __global__ void hyb_remap(int N, int L, int n, real top, const real* 
   }
   for (int j = 0; j + 1 < L; j++) wx[(size_t)j * N + i] = F[j];
 }
+
+// ---- H2 (#353): the boundary layer's eddy diffusion through the hybrid zone (EDMF's ED part; Holtslag & Boville 1993) ----
+// Per column: the surface layer's friction velocity u* = sqrt(cd |U| / rho) and buoyancy flux B = g / theta (H / (rho cp) + 0.61 theta
+// E / rho) (H from the surface exchange rho C_H U (Ts - T_air), E the evaporation); the boundary layer's depth h where the bulk
+// Richardson number of the air above the surface layer, Ri_b(z) = g z (theta_v(z) - theta_vs) / (theta_vs |U(z)|^2 + 100 u*^2), first
+// reaches 0.25 (theta_vs the surface layer's, with the thermals' excess 8.5 B / w_m in convection), interpolated between the layers'
+// mid-heights, within the zone; K(z) = kappa w_s z (1 - z / h)^2 below h, w_s = (u*^3 + 0.6 w*^3 z / h)^(1/3) (w* = (B h)^(1/3), B > 0)
+// or u* / (1 + 5 z / L) (stable), and a floor kmin above it. Theta, vapor and cloud water are mixed between the zone's layers
+// implicitly (one tridiagonal per column, mass-conserving: mu_k dx_k = dt [c_k (x_k+1 - x_k) + c_k-1 (x_k-1 - x_k)], c = rho^2 g K / dp
+// at each interface), the column's enthalpy sum mu pibar theta kept (its change put back evenly over the zone). The interfaces'
+// exchange coefficients c go to cx (L, N) for the winds' solve on the edges (hyb_mix_u).
+extern "C" __global__ void hyb_mix(int N, int L, int n, real grav, real cp, real kappa, real p0, real rd, real dt, real kmin,
+                                   const real* h, real* theta, real* q, real* cw, const real* Ts, const real* ch, const real* cd,
+                                   const real* uabs, const real* evap, real* cx, real* hbl) {
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i >= N) return;
+  const int k0 = L - n, bot = L - 1;
+  real mu[LMAX], th[LMAX], pe[LMAX + 1], pib[LMAX], z[LMAX], zi[LMAX + 1], rho_i[LMAX];
+  pe[0] = 0;
+  for (int k = 0; k < L; k++) { mu[k] = h[(size_t)k * N + i]; th[k] = theta[(size_t)k * N + i]; pe[k + 1] = pe[k] + grav * mu[k]; }
+  hyb_exner(L, mu, grav, cp, kappa, p0, pib);
+  // heights above the ground: each layer's thickness from its mean temperature (dz = R T dp / (g p))
+  zi[L] = 0;
+  for (int k = bot; k >= 0; k--) {
+    const real T = th[k] * pib[k] / cp, pm = (real)0.5 * (pe[k] + pe[k + 1]);
+    const real dz = pe[k] > 0 ? rd * T / grav * log(pe[k + 1] / pe[k]) : rd * T / grav * (real)10;
+    zi[k] = zi[k + 1] + dz;
+    z[k] = zi[k + 1] + (real)0.5 * dz;
+    (void)pm;
+  }
+  // the surface layer's air and fluxes
+  const real qb = q ? q[(size_t)bot * N + i] : (real)0;
+  const real Tb = th[bot] * pib[bot] / cp, rhob = pe[L] / (rd * Tb * (1 + (real)0.61 * qb));
+  const real Ts_th = Ts[i] * pow(p0 / pe[L], kappa);                 // (the surface's theta)
+  const real H = ch ? ch[i] * cp * (Ts_th - th[bot]) * pib[bot] / cp : (real)0;   // W/m^2
+  const real E = evap ? evap[i] : (real)0;
+  const real B = grav / th[bot] * (H / (rhob * cp) + (real)0.61 * th[bot] * E / rhob);
+  const real U = uabs ? fmax(uabs[i], (real)0.5) : (real)1;
+  const real us = fmax((real)0.01, cd ? sqrt(cd[i] * U / rhob) : (real)0.1);
+  const real Lmo = B != 0 ? -us * us * us / ((real)0.4 * B) : (real)1e9;
+  // the boundary layer's depth: bulk Richardson number 0.25
+  const real tvs0 = th[bot] * (1 + (real)0.61 * qb);
+  real hb = zi[k0], wm = us;
+  for (int pass = 0; pass < 2; pass++) {
+    const real ws_ = B > 0 ? cbrt(us * us * us + (real)0.6 * B * hb) : us;
+    wm = ws_;
+    const real tvs = tvs0 + (B > 0 ? (real)8.5 * B / (grav / th[bot]) / ws_ : (real)0);
+    real rp = 0, zp = z[bot];
+    hb = zi[k0];
+    for (int k = bot - 1; k >= k0; k--) {
+      const real qk = q ? q[(size_t)k * N + i] : (real)0;
+      const real tv = th[k] * (1 + (real)0.61 * qk);
+      const real ri = grav * z[k] * (tv - tvs) / (tvs * (U * U + 100 * us * us));
+      if (ri >= (real)0.25) { hb = zp + (z[k] - zp) * ((real)0.25 - rp) / fmax(ri - rp, (real)1e-9); break; }
+      rp = ri; zp = z[k];
+    }
+    hb = fmax(hb, z[bot]);
+  }
+  const real ws = B > 0 ? cbrt(B * hb) : (real)0;
+  if (hbl) hbl[i] = hb;
+  // the interfaces' exchange coefficients (the interface below layer k, k0 <= k < bot)
+  real c[LMAX];
+  for (int k = 0; k < L; k++) c[k] = 0;
+  for (int k = k0; k < bot; k++) {
+    const real zz = zi[k + 1];
+    real K = kmin;
+    if (zz < hb) {
+      const real f = 1 - zz / hb;
+      const real wsz = B > 0 ? cbrt(us * us * us + (real)0.6 * ws * ws * ws * zz / hb) : us / (1 + 5 * zz / fmax(Lmo, (real)1));
+      K = fmax(kmin, (real)0.4 * wsz * zz * f * f);
+    }
+    const real Ti = (real)0.5 * (th[k] * pib[k] + th[k + 1] * pib[k + 1]) / cp, rho = pe[k + 1] / (rd * Ti);
+    const real dp = (real)0.5 * (pe[k + 2] - pe[k]);
+    c[k] = rho * rho * grav * K / dp;
+    rho_i[k] = rho;
+  }
+  for (int k = 0; k < L; k++) cx[(size_t)k * N + i] = c[k];
+  // implicit diffusion over the zone: (mu_k + dt (c_k + c_k-1)) x_k' - dt c_k x_k+1' - dt c_k-1 x_k-1' = mu_k x_k
+  real E0 = 0;
+  for (int k = 0; k < L; k++) E0 += mu[k] * pib[k] * th[k];
+  for (int f = 0; f < 3; f++) {
+    real* X = f == 0 ? theta : f == 1 ? q : cw;
+    if (!X) continue;
+    real a[LMAX], bb[LMAX], cc[LMAX], d[LMAX];
+    for (int k = k0; k <= bot; k++) {
+      const real up = k > k0 ? c[k - 1] : (real)0, dn = k < bot ? c[k] : (real)0;
+      a[k] = -dt * up; cc[k] = -dt * dn; bb[k] = mu[k] + dt * (up + dn); d[k] = mu[k] * X[(size_t)k * N + i];
+    }
+    for (int k = k0 + 1; k <= bot; k++) { const real m = a[k] / bb[k - 1]; bb[k] -= m * cc[k - 1]; d[k] -= m * d[k - 1]; }
+    real xn[LMAX];
+    xn[bot] = d[bot] / bb[bot];
+    for (int k = bot - 1; k >= k0; k--) xn[k] = (d[k] - cc[k] * xn[k + 1]) / bb[k];
+    for (int k = k0; k <= bot; k++) { X[(size_t)k * N + i] = f == 0 ? xn[k] : fmax((real)0, xn[k]); if (f == 0) th[k] = xn[k]; }
+  }
+  real E1 = 0, W = 0;
+  for (int k = 0; k < L; k++) { E1 += mu[k] * pib[k] * th[k]; if (k >= k0) W += mu[k] * pib[k]; }
+  const real dth = W > 0 ? (E0 - E1) / W : (real)0;
+  for (int k = k0; k <= bot; k++) theta[(size_t)k * N + i] = th[k] + dth;
+}
+
+// The winds' eddy diffusion on the edges with the cells' exchange coefficients (their mean), implicit, momentum conserving; the kinetic
+// energy it removes to diss (J/m^2 at the edge, booked as heat by vmix_heat)
+extern "C" __global__ void hyb_mix_u(int N, int E, int L, int n, real dt, const real* h, const real* cx, const int* eI, const int* eJ,
+                                     real* u, real* diss) {
+  const int e = blockIdx.x * blockDim.x + threadIdx.x;
+  if (e >= E) return;
+  const int k0 = L - n, bot = L - 1;
+  real a[LMAX], bb[LMAX], cc[LMAX], d[LMAX], he[LMAX], c[LMAX];
+  real k0e = 0;
+  for (int k = k0; k <= bot; k++) {
+    he[k] = (real)0.5 * (h[(size_t)k * N + eI[e]] + h[(size_t)k * N + eJ[e]]);
+    c[k] = (real)0.5 * (cx[(size_t)k * N + eI[e]] + cx[(size_t)k * N + eJ[e]]);
+    const real uk = u[(size_t)k * E + e];
+    k0e += he[k] * uk * uk;
+  }
+  for (int k = k0; k <= bot; k++) {
+    const real up = k > k0 ? c[k - 1] : (real)0, dn = k < bot ? c[k] : (real)0;
+    a[k] = -dt * up; cc[k] = -dt * dn; bb[k] = he[k] + dt * (up + dn); d[k] = he[k] * u[(size_t)k * E + e];
+  }
+  for (int k = k0 + 1; k <= bot; k++) { const real m = a[k] / bb[k - 1]; bb[k] -= m * cc[k - 1]; d[k] -= m * d[k - 1]; }
+  real un[LMAX];
+  un[bot] = d[bot] / bb[bot];
+  for (int k = bot - 1; k >= k0; k--) un[k] = (d[k] - cc[k] * un[k + 1]) / bb[k];
+  real k1e = 0;
+  for (int k = k0; k <= bot; k++) { u[(size_t)k * E + e] = un[k]; k1e += he[k] * un[k] * un[k]; }
+  diss[e] = (real)0.5 * (k0e - k1e);
+}

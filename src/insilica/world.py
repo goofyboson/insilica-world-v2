@@ -179,6 +179,7 @@ class World:
                 self.hyb = Hybrid(self.dg, self.L, hyb['n'], hyb['top'], hyb['frac'], floor, self.grav, self.gas['cp'], self.gas['kappa'])
                 from .atmosphere import PAR_ORDER
                 self.hyb.stars = self.physics.par[len(PAR_ORDER):len(PAR_ORDER) + self.L - 1].copy()
+                self.hyb.mixing = int(hyb.get('mix', 0))
                 tau = float(hyb.get('tau', 0.0))                    # (#351) the zone's top back to its share over tau (0: every step)
                 self.hyb.relax = min(1.0, self.dt / tau) if tau > 0 else 1.0
         else:
@@ -443,6 +444,8 @@ class World:
                 if self.hyb is not None:                   # (H1, #349) the terrain-following layers' shares restored, with their air's theta,
                     self.hyb.remap(self.h, self.theta, self.q if self.moist else None, self.cw if self.moist else None)   # vapor, water, wind
                     self.core.exchange(self.hyb.wx, self.h, self.u, self.M, self.psi, theta=self.theta, visc=False, plm=self.hyb.plm > 0)
+                    if self.hyb.mixing:                    # (H2, #353) the boundary layer's eddy diffusion through the zone
+                        self.hyb.mix(self)
                 if self.gas_on:                            # (#217) the exchange's own moves already carried them in the column; their sources
                     gN, i32, R = grid_dims(self.grid.N), np.int32, self.dg.dtype.type
                     G = i32(len(GAS_TRACERS))

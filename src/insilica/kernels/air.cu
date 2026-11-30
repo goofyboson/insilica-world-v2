@@ -788,6 +788,19 @@ __device__ real cu_top_env(int L, const real* mu, const real* th, const real* q,
   return thp;
 }
 
+// (H2, #353) the hybrid zone's interfaces have no theta* of their own: each column's, every step, the mean of the two layers beside it (the
+// zone's top's of the zone's top layer and the layer above it). The physics reads them where it reads any edge (the plumes' buoyancy at
+// the interface, a layer's saturation spread between its edges); the crossing leaves them alone. As placeholders (305 K) the surface air
+// was never buoyant at the first interface and the zone's layers looked far from saturation
+__device__ void hyb_edges(int L, const real* th, Par& P) {
+  if (P.hyb_n <= 0) return;
+  for (int j = L - 1 - P.hyb_n; j <= L - 2; j++) {
+    if (j < 0) continue;
+    const real v = (real)0.5 * (th[j] + th[j + 1]);
+    if (j == L - 2) P.theta_star = v; else P.ths[j] = v;
+  }
+}
+
 // cl_layers (V2-7, #250): the n free layers between the cumulus layer and the n-th interface above it (the 305 K edge) share the cloud layer's
 // role. The cloud layer is the lowest of them holding air (1% of the column or more) whose fixed top edge is above the cumulus top the plume
 // wants (cu_top; #251: by the plume, not by the mass alone, which flickered about 1% in the tropics and each time dropped the top under
@@ -942,8 +955,9 @@ __device__ void crossing(int L, const Par& P, real* mu, real* th, real* q, const
       dm -= down;
       if (gross) gross[2 * j + 1] = down;
     }
-    if (P.hyb_n > 0 && j >= L - P.hyb_n) dm = 0;              // (H1, #349: the terrain-following layers' interfaces are the remap's; #351: their
-                                                              // top is crossed as any theta* edge, the air heated past it rising)
+    if (P.hyb_n > 0 && j >= L - 1 - P.hyb_n) dm = 0;          // (H1, #349: the terrain-following layers' interfaces and their top are the remap's;
+                                                              // #353: heated zone air leaves by the plumes; crossed at a placeholder theta* the
+                                                              // zone's top layer was emptied whole whenever warmer than it)
     if (gross) gross[2 * j] = dm + gross[2 * j + 1];
     // (the net flow is the air of its own direction: air sinking from above carried the theta of the air below rising to meet it, and
     // emptied the layer above of heat it never held; #119)
@@ -980,7 +994,7 @@ __device__ void crossing(int L, const Par& P, real* mu, real* th, real* q, const
   for (int j = L - 2; j >= 0; j--) {
     const int a = j, b = j + 1;
     const real ts_ = tstar(j, L, P);
-    if (P.hyb_n > 0 && j >= L - P.hyb_n) continue;
+    if (P.hyb_n > 0 && j >= L - 1 - P.hyb_n) continue;
     if (mu[b] <= tiny && th[b] > ts_) {
       th[a] += mu[b] * pib[b] * (th[b] - ts_) / (mu[a] * pib[a]);
       th[b] = ts_;
@@ -1066,6 +1080,7 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
   const real ths_cl = L > 4 + P.ntr ? P.ths[L - 4 - P.ntr] : (real)0;           // (the fixed edge, set again each time)
   if (P.cl_float > 0 && P.cu_dth > 0 && P.cu_dp > 0 && L > 4 + P.ntr) P.ths[L - 4 - P.ntr] = fmax(ths_cl, fmin(cu_top(L, mu, th, q, P) + P.cl_float, fmin(th[L - 4 - P.ntr] - 1, P.ths[L - 5 - P.ntr] - (real)0.5)));
   if (P.cu_plume > 0 && cloudo) P.cu_prev = cloudo[(size_t)(4 * L + 3) * N + i];
+  hyb_edges(L, th, P);
   if (P.cu_dth > 0 && L > 3) cu_edges(L, mu, th, q, P);
   real cl[LMAX], fc[LMAX], cwp[LMAX], eps0[LMAX], liq[LMAX], rei[LMAX];
   for (int k = 0; k < L; k++) { cl[k] = cloudy ? cloudw[(size_t)k * N + i] : (real)0; fc[k] = 0; }
@@ -1650,6 +1665,7 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
   // (cu_dp, #144: or as far as the mixed layer's air gets lifted saturated cu_dp above its cloud base)
   if (P.cl_float > 0 && P.cu_dth > 0 && P.cu_dp > 0 && L > 4 + P.ntr) P.ths[L - 4 - P.ntr] = fmax(ths_cl, fmin(cu_top(L, mu, th, q, P) + P.cl_float, fmin(th[L - 4 - P.ntr] - 1, P.ths[L - 5 - P.ntr] - (real)0.5)));
   if (P.cu_plume > 0 && cloudo) P.cu_prev = cloudo[(size_t)(4 * L + 3) * N + i];
+  hyb_edges(L, th, P);
   if (P.cu_dth > 0 && L > 3) cu_edges(L, mu, th, q, P);
 #ifdef VAPDIAG
   if (dgo && L > 3) { dgo[(size_t)(42 * L) * N + i] = P.theta_star; dgo[(size_t)(42 * L + 1) * N + i] = P.ths[L - 3]; }

@@ -1014,3 +1014,38 @@ PRESETS['rest_hyb4'] = dict(PRESETS['rest_hyb'], build=lambda g: rest_theta(g, T
                             air=dict(PRESETS['rest_hyb']['air'], physics=dict(theta_stars=list(REST_STARS[:4]) + [315.0] * HYB_N)))
 PRESETS['rest_theta4'] = dict(PRESETS['rest_theta'], build=lambda g: rest_theta(g, False, REST_STARS[:4]),
                               air=dict(PRESETS['rest_theta']['air'], physics=dict(theta_stars=list(REST_STARS[:4]))))
+
+
+# ---- H2 (#353): the hybrid Earth: earth10's physics and sea over HYB_N terrain-following layers, its theta layers from 305 K up ----
+H2_STARS = (500.0, 380.0, 330.0, 315.0, 305.0)
+
+
+def earth10h(g):
+    """earth10's start made hybrid: the column's lowest HYB_TOP sliced into HYB_N terrain-following layers (hybrid.split); of earth10's
+    layers below 305 K (the 295-305 K layer, the cloud, cumulus and cloud-base layers and the mixed layer) what lies above the zone is
+    merged into one transition layer (mass-weighted theta, vapor and wind), the theta layers above kept."""
+    from .hybrid import split
+    h, b, u, x = earth10(g)
+    hn, tn, qn, un = split(h, x['theta'], HYB_N, HYB_TOP, HYB_FRAC, q=x['q'], u=u, eI=g.eI)
+    k5, L0 = len(H2_STARS), h.shape[0]
+    m = hn[k5:L0].sum(0)
+    th5 = np.where(m > 0, (hn[k5:L0] * tn[k5:L0]).sum(0) / np.maximum(m, 1e-30), 300.0)
+    q5 = np.where(m > 0, (hn[k5:L0] * qn[k5:L0]).sum(0) / np.maximum(m, 1e-30), 0.0)
+    me = 0.5 * (m[g.eI] + m[g.eJ])
+    u5 = np.where(me > 0, (0.5 * (hn[k5:L0][:, g.eI] + hn[k5:L0][:, g.eJ]) * un[k5:L0]).sum(0) / np.maximum(me, 1e-30), 0.0)
+    H = np.concatenate([hn[:k5], m[None], hn[L0:]])
+    T = np.concatenate([tn[:k5], th5[None], tn[L0:]])
+    Q = np.concatenate([qn[:k5], q5[None], qn[L0:]])
+    U = np.concatenate([un[:k5], u5[None], un[L0:]])
+    empty = H < 10.0
+    for k in range(H.shape[0] - 2, -1, -1):
+        T[k] = np.where(empty[k], np.maximum(T[k], T[k + 1]), T[k])
+    H = np.where(empty, 10.0, H)
+    return H, b, U, dict(x, theta=T, q=Q)
+
+
+_H2_OFF = dict(bl_mix=0.0, bl_q=0.0, ml_clear=0.0, cu_cloud=0.0, cb_dp=0.0, cu_dth=0.0, cu_dp=0.0, cl_layers=1.0, bl_lcl=0.0,
+               bl_reach=0.0, ml_moist=0.0, buoy_v=0.0, mu_bl=150.0)
+PRESETS['earth10h'] = dict(PRESETS['earth10w'], build=earth10h, stress=[0.0] * (len(H2_STARS) + 1 + HYB_N),
+                           air=dict(PRESETS['earth10w']['air'], hybrid=dict(HYBRID, mix=1),
+                                    physics=dict(PRESETS['earth10w']['air']['physics'], theta_stars=list(H2_STARS) + [305.0] * HYB_N, **_H2_OFF)))

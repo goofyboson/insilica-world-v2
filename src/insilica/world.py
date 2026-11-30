@@ -182,6 +182,7 @@ class World:
                 self.hyb.mixing = int(hyb.get('mix', 0))
                 self.hyb.sc = float(hyb.get('sc', 0.0))           # (#354) the top-down mixing from the boundary layer's top's cooling
                 self.hyb.ent = float(hyb.get('ent', 0.0))         # (#354) the entrainment at its top, Lock's A
+                self.hyb.sc_cloud = int(hyb.get('sc_cloud', 0))   # (#355) sc driven by the cloud top's in-cloud cooling
                 if self.hyb.mixing and self.hyb.sc > 0:
                     self.physics.qrk = cp.zeros((self.L, self.grid.N))
                 tau = float(hyb.get('tau', 0.0))                    # (#351) the zone's top back to its share over tau (0: every step)

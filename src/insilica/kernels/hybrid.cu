@@ -133,7 +133,7 @@ extern "C" __global__ void hyb_remap(int N, int L, int n, real top, const real* 
 // exchange coefficients c go to cx (L, N) for the winds' solve on the edges (hyb_mix_u).
 extern "C" __global__ void hyb_mix(int N, int L, int n, real grav, real cp, real kappa, real p0, real rd, real dt, real kmin,
                                    const real* h, real* theta, real* q, real* cw, const real* Ts, const real* ch, const real* cd,
-                                   const real* uabs, const real* evap, real* cx, real* hbl, const real* qrk, real sc, real ent) {
+                                   const real* uabs, const real* evap, real* cx, real* hbl, const real* qrk, real sc, real ent, const real* cov) {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= N) return;
   const int k0 = L - n, bot = L - 1;
@@ -188,7 +188,13 @@ extern "C" __global__ void hyb_mix(int N, int L, int n, real grav, real cp, real
   int kt = bot;
   for (int k = bot; k >= k0; k--) if (zi[k + 1] <= hb) kt = k;
   if (sc > 0 && qrk) {
-    const real dF = fmax((real)0, -qrk[(size_t)kt * N + i]);
+    real dF = fmax((real)0, -qrk[(size_t)kt * N + i]);
+    // (#355, sc_cloud) the cloud layer's form: its cloud top's cooling, the layer's cooling over its cloud cover (the clear part's is small),
+    // where it holds cloud; the grid-mean cooling of a thin deck had been too weak to drive the deck's own turbulence
+    if (cov) {
+      const real f = cov[(size_t)kt * N + i];
+      dF = f > (real)0.02 ? fmin((real)100, dF / fmax(f, (real)0.1)) : (real)0;
+    }
     zml = zi[kt];
     const real rt = pe[kt + 1] / (rd * th[kt] * pib[kt] / cp);
     vsc = cbrt(grav / th[kt] * dF / (rt * cp) * zml);

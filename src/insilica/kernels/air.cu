@@ -587,7 +587,11 @@ __device__ void edge_density(real a, real b, real m, real& fa, real& fb) {
 // interface. kd, thd, qd: the layer it detrains into and its theta and vapor there.
 // ice_air (#134): what it condenses below freezing freezes by the liquid-share rule, its Lf warming the plume (the extra buoyancy of
 // the ice phase); FZ: that frozen condensate up to detrainment, per kg leaving the bottom layer.
-__device__ void plume_ascent(int bot, const real* mu, const real* th, real th0, real q0, real pi_, const Par& P, real& A, int& kd, real& thd, real& qd, const real* q = 0, real* qx = 0, real* lt = 0, real* G = 0, real* FZ = 0, bool shal = false, real* ptop = 0, real* Gl = 0) {
+__device__ void plume_ascent(int bot, const real* mu, const real* th, real th0, real q0, real pi_, const Par& P, real& A, int& kd, real& thd, real& qd, const real* q = 0, real* qx = 0, real* lt = 0, real* G = 0, real* FZ = 0, bool shal = false, real* ptop = 0, real* Gl = 0
+#ifdef VAPDIAG
+                             , real* tpo = 0
+#endif
+                             ) {
   const int L = bot + 1, M = bot > 2 ? 3 : 8;
   real gk[LMAX], dzc = 0;                        // (cu_dth, #143: the growth taken in from each layer; the half sub-level left at a layer's top)
   real Mp = 1;                                   // the plume's mass per kg leaving the bottom layer (ent_cloud)
@@ -694,6 +698,9 @@ __device__ void plume_ascent(int bot, const real* mu, const real* th, real th0, 
       }
       if (last) { if (ptop) *ptop = pl; A = sum; kd = k; thd = tp; qd = qp; if (G) *G = Mp; if (FZ) *FZ = fz; if (qx) for (int m = 0; m <= bot; m++) qx[m] = qa[m]; if (Gl) for (int m = 0; m <= bot; m++) Gl[m] = gk[m]; }
     }
+#ifdef VAPDIAG
+    if (tpo) { tpo[k] = tp; tpo[LMAX + k] = qp; tpo[2 * LMAX + k] = Mp; }   // (the plume's theta, vapor and mass at the layer's top)
+#endif
     if (!last || k == 0 || (shal && !(P.cu_dth > 0 && k >= bot - 1 - P.ntr))) break;   // (the shallow plume stops in the cloud layer; with cu_dth, #143, in the cumulus layer or the cloud layer above it)
     pt -= P.grav * mu[k];
     lift(pt);
@@ -1738,7 +1745,15 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
       real A, G = 1, FZ = 0; int kd;
       real qx[LMAX], xs = 0;
       real lt[4], Gl[LMAX];
+#ifdef VAPDIAG
+      real ptd_ = 0, tpo_[3 * LMAX];
+      for (int k = 0; k < 3 * LMAX; k++) tpo_[k] = 0;
+      plume_ascent(bot, mu, th, th0, q0, pi_, P, A, kd, thp, qc, q, qx, lt, &G, &FZ, false, &ptd_, Gl, tpo_);
+      if (dgo) for (int k = 0; k < L; k++) { dgo[(size_t)(42 * L + 8 + k) * N + i] = tpo_[k]; dgo[(size_t)(43 * L + 8 + k) * N + i] = tpo_[LMAX + k]; dgo[(size_t)(44 * L + 8 + k) * N + i] = tpo_[2 * LMAX + k]; }
+      if (dgo) { dgo[(size_t)(42 * L + 2) * N + i] = kd; dgo[(size_t)(42 * L + 3) * N + i] = thp; dgo[(size_t)(42 * L + 4) * N + i] = A; dgo[(size_t)(42 * L + 5) * N + i] = ptd_; dgo[(size_t)(42 * L + 6) * N + i] = q0; dgo[(size_t)(42 * L + 7) * N + i] = 0; }
+#else
       plume_ascent(bot, mu, th, th0, q0, pi_, P, A, kd, thp, qc, q, qx, lt, &G, &FZ, false, 0, Gl);
+#endif
       for (int k = 0; k <= bot; k++) xs += qx[k];
       if (kd >= 0 && A > 0) {
         const real rise = thp - tstar(bot - 1, L, P);
@@ -1756,6 +1771,9 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
             mc = fmin(mc, rho * f_ * ws * dt);
           }
         }
+#ifdef VAPDIAG
+        if (dgo) dgo[(size_t)(42 * L + 7) * N + i] = mc;
+#endif
         real cond_cu = 0, det_cu = 0, G_cu = 1;
         const bool cu = P.cu_dth > 0;
         if (mc > 0 && cu) {

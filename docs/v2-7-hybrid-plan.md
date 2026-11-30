@@ -88,3 +88,50 @@ hybrid Earth passes its tests and the owner adopts it. Mars and Venus follow the
 | H4: hybrid Earth | spin up the hybrid Earth's equilibrium; the full suite | EARTH, SST, WINDS, RAIN, OBSERVED SEA, TIDES T6, CONSERVE; the owner decides adoption; then Mars and Venus on the hybrid core |
 
 H1 is self-contained and can be judged on its own: the core with σ layers at rest and conserving, before any physics moves.
+
+## 5. H1 as built (2026-11-30; SPEC #349–#352)
+
+The core runs hybrid worlds with the zone restored every step (remap), second-order (limited linear) vertical transport of
+θ, vapor, cloud water and momentum, and the layer-mean pressure force with linear-θ hydrostatics in the zone and the
+transition layer. The interfaces' biharmonic smoothing is off for the zone's interfaces: smoothing them had pushed air
+across the grid's 3 km steps every step. Results: HYBRID REST (30 days at rest over Earth's terrain) has the hybrid's
+winds below those of θ layers alone in every region. Held–Suarez like-for-like (4 θ layers each) gives westerlies to the
+ground at 35–45° with the hybrid, easterlies with θ layers alone. The pressure-surface force (`pgf` 1) and the
+reference-atmosphere subtraction (`ref`) are kept as options, both off: neither helps once the smoothing is right.
+
+## 6. H2 (boundary layer in the zone): plan for approval
+
+**What changes (hybrid mode only; every non-hybrid world bit-identical):**
+- **Surface fluxes:** they go into the zone's lowest layer, and the surface layer's exchange (`sfc`, `surface_layer`)
+  uses that layer's wind, θ and vapor.
+- **Turbulent mixing through the zone:** an EDMF scheme (Siebesma, Soares & Teixeira 2007; the IFS's form):
+  - **The eddy diffusivity (ED):** a K-profile (Holtslag & Boville 1993) over the boundary layer's depth h. h is diagnosed
+    each step as where the bulk Richardson number of the surface-layer air reaches 0.25, interpolated between layers.
+    K(z) = κ w_s z (1 − z/h)² in convective conditions, stability functions otherwise.
+  - **Solving it:** θ, vapor, cloud water and both wind components are mixed between the zone's layers implicitly, one
+    tridiagonal solve per column. It is mass-conserving, and the column's energy is kept exactly as the remap keeps it.
+  - **The mass flux (MF):** the existing shallow plume, rooted in the surface layer with the surface fluxes' excess,
+    carries the dry and moist thermals above the ED part.
+- **The one-layer mixed layer's roles retire in hybrid mode:**
+  - `bl_mix`'s entrainment across θ*
+  - the cloud-base layer (`cb_*`)
+  - the cumulus edges (`cu_edges`, `cu_dth`, `cu_dp`)
+  - the mixed-layer cloud statistics (`bl_q`, `ml_clear`, `cu_cloud`)
+
+  Clouds form in each zone layer by the ordinary statistical scheme (`cloud_pdf`, `rh_crit`). A stratocumulus deck is then
+  the top zone layer of a saturated boundary layer under the inversion, wherever the mixing puts it.
+- **A hybrid Earth preset:** earth10's physics and sea, its θ layers above 305 K (the rest of the column in the zone), and
+  its start from earth10's equilibrium state through `hybrid.split`.
+
+**Tests:**
+- **CONSERVE:** the column ledgers (energy and water) on the hybrid Earth, as `consv.py` does, at ≤ 1e-15.
+- **OBSERVED SEA:** on the hybrid Earth, with its existing limits (tropical evaporation 3.5–4.5 mm/day, the mixed
+  layer's relative humidity 0.75–0.85, the stratocumulus seas within 15 W/m² of CERES, the rain bands within 30%), plus
+  the longwave and net cloud effects (reported).
+- **New, reported:** the boundary layer's depth and its diurnal range over land against observed ranges.
+
+**Decisions for the owner:**
+1. **The scheme:** EDMF as above (the owner chose EDMF for H1's plan), or ED alone first and MF in H3.
+2. **The θ layers above the zone:** earth10's from 305 K up (proposed), or a set chosen anew.
+3. **Thresholds:** H2 is judged on the existing OBSERVED SEA limits; new records are reported only, their limits to be
+   agreed after the first numbers.

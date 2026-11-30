@@ -117,10 +117,11 @@ extern "C" __global__ void lay_bern(int N, int E, int L, const real* h, const re
 // above interface m), so B_k = M_k - Phi_k + K_k (decision #55).
 extern "C" __global__ void air_bern(int N, int E, int L, const real* h, const real* u, const real* theta, const real* b,
                                     real grav, real cp, real kappa, real p0, const real* S, const int* cellEdge, const real* le,
-                                    const real* de, const real* areaCell, real* B, real* pibar, int nh, int pz) {
+                                    const real* de, const real* areaCell, real* B, real* pibar, int nh, int pz,
+                                    real rT0, real rgam, real rps, real* thg) {
   LOOP1(i, N)
   // one pow per interface: x_k = (p_k / p0)^kappa; then pi_k = cp x_k and p^(kappa+1) / p0^kappa = p x
-  real xb[LMAX];
+  real xb[LMAX], pbk[LMAX];
   real p = 0, mu = 0, xt = 0;
   for (int k = 0; k < L; k++) {
     const real hk = h[(size_t)k * N + i];
@@ -128,7 +129,7 @@ extern "C" __global__ void air_bern(int N, int E, int L, const real* h, const re
     p = p + grav * hk;
     mu += hk;
     const real x = pow(p / p0, kappa);
-    xb[k] = x;
+    xb[k] = x; pbk[k] = p;
     // mass-mean Exner over [pt, p]: cp (p x_p - pt x_pt) / ((kappa+1)(p - pt))
     pibar[(size_t)k * N + i] = cp * (p * x - pt * xt) / ((kappa + 1) * (p - pt));
     xt = x;
@@ -153,6 +154,35 @@ extern "C" __global__ void air_bern(int N, int E, int L, const real* h, const re
       const real Pm = Phi + (real)0.5 * (tb + tk) * (pib - pim);
       Mk[k] = Pm + tk * pim;
       Phi = Pm + (real)0.5 * (tk + tt) * (pim - pit);
+    }
+    if (thg) for (int k = 0; k < L; k++) thg[(size_t)k * N + i] = theta[(size_t)k * N + i];
+    if (rT0 > 0 && thg) {
+      // (#352) a reference atmosphere's force subtracted: theta_ref(p) = T0 (p / ps)^gam (p0 / p)^kappa (a troposphere of constant lapse,
+      // gam = R lapse / g), each layer's mass mean over its own pressures in this column, through the same hydrostatics: its exact force is
+      // nil, so what the layers' discrete form makes of it over steep ground (the terrain-following layers' error) is taken off; the
+      // force is then -grad (M - M_ref) + pibar grad (theta - theta_ref) (thg, for lay_slow's term)
+      const real a1 = rgam - kappa + 1, Cr = rT0 * pow(p0, kappa) / pow(rps, rgam);
+      real tr[LMAX];
+      for (int k = kl - 1 >= 0 ? kl - 1 : kl; k < L; k++) {
+        const real pt = k > 0 ? pbk[k - 1] : (real)0, pb = pbk[k];
+        tr[k] = pb > pt ? Cr * (pow(pb, a1) - pow(pt, a1)) / (a1 * (pb - pt)) : Cr * pow(pb, a1 - 1);
+      }
+      real Pr = grav * b[i];
+      for (int k = L - 1; k >= kl; k--) {
+        const real tk = tr[k];
+        const real tb = k == L - 1 ? tk : (real)0.5 * (tk + tr[k + 1]);
+        const real tt = k == 0 ? tk : (real)0.5 * (tk + tr[k - 1]);
+        const real pib = cp * xb[k], pit = k > 0 ? cp * xb[k - 1] : (real)0, pim = pibar[(size_t)k * N + i];
+        const real Pm = Pr + (real)0.5 * (tb + tk) * (pib - pim);
+        // (and its exact force put back: its height at the layer's mid pressure p_m (where Exner is pibar) from the column's own ground
+        // and surface pressure, g b + R T0 / (gam ps0^gam) (p_s^gam - p_m^gam), and its theta there; exact for any surface pressure)
+        const real pm_ = p0 * pow(pim / cp, (real)1 / kappa), ps_ = pbk[L - 1];
+        const real Pe = grav * b[i] + cp * kappa * rT0 / (rgam * pow(rps, rgam)) * (pow(ps_, rgam) - pow(pm_, rgam));
+        const real te = Cr * pow(pm_, rgam - kappa);
+        Mk[k] += -(Pm + tk * pim) + (Pe + te * pim);
+        Pr = Pm + (real)0.5 * (tk + tt) * (pim - pit);
+        thg[(size_t)k * N + i] = theta[(size_t)k * N + i] - tk + te;
+      }
     }
     // (#349) their pressure force is hyb_pgf's, on pressure surfaces: here only the fast mode's linear part stays in B (M 0, pibar 0)
     if (pz) for (int k = kl; k < L; k++) { Mk[k] = 0; pibar[(size_t)k * N + i] = 0; }
@@ -744,11 +774,13 @@ extern "C" __global__ void iface_lap(int N, int L, const real* h, const int* cel
 // interface is free: both its layers hold more than twice the floor in both cells (an interface that meets the ground, its layers
 // squeezed against the terrain, is the ground's shape, not a fold to smooth).
 extern "C" __global__ void iface_flux(int N, int E, int L, const real* D, const int* eI, const int* eJ, const real* de, real kap4,
-                                      real grav, real* F, real* Fi, const real* h, real floor_) {
+                                      real grav, real* F, real* Fi, const real* h, real floor_, int nh) {
   LOOP1(e, E)
   real Gp = 0;
   for (int k = 0; k < L; k++) {
-    bool fr = k + 1 < L;
+    // (#352) the hybrid zone's interfaces and its top follow the ground: not smoothed (smoothing them pushed air across the grid's 3 km
+    // steps every step: REST 24 m/s on day 1 against 2.5 without)
+    bool fr = k + 1 < L && !(nh > 0 && k >= L - 1 - nh);
     for (int s = 0; s < 2 && fr; s++)
       for (int j = k; j <= k + 1 && fr; j++) fr = h[(size_t)j * N + (s ? eJ[e] : eI[e])] > 2 * floor_;
     const real G = fr ? kap4 * (D[(size_t)k * N + eJ[e]] - D[(size_t)k * N + eI[e]]) / (de[e] * grav) : (real)0;   // dp/dt = -div(kap4 grad D)

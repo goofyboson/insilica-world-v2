@@ -871,7 +871,7 @@ PRESETS['mars_flat'] = dict(PRESETS['mars'], build=mars_build)
 # ---- V2-7 H1 (#349; docs/v2-7-hybrid-plan.md): hybrid air layers, terrain-following at the bottom, theta layers above ----
 HYB_N, HYB_TOP = 6, 0.22                            # six layers over the column's lowest 22% of its mass
 HYB_FRAC = tuple(x / 220.0 for x in (55.0, 50.0, 40.0, 30.0, 25.0, 20.0))   # top to bottom: ~55 ... 20 hPa at 1000 hPa
-HYBRID = dict(n=HYB_N, top=HYB_TOP, frac=HYB_FRAC, tau=0.0, pgf=0)   # (#351: the zone's top restored every step; the layer-mean force)
+HYBRID = dict(n=HYB_N, top=HYB_TOP, frac=HYB_FRAC, tau=0.0, pgf=0, ref=None)   # (#352: ref, the standard troposphere subtracted: (288.15, 6.5e-3, 101325.0); off)   # (#351: the zone's top restored every step; the layer-mean force)
 
 
 def _hs_drag_shares(edges_sigma):

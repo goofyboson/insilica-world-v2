@@ -55,6 +55,13 @@ def visc4(g, U):
     return U * d ** 3 / math.pi ** 4
 
 
+
+def _hyb_ref(hyb, rd, grav):
+    """(#352) The hybrid zone's reference atmosphere for its pressure force: hyb['ref'] = (T0 at ps, lapse K/m, ps Pa) -> (T0, R lapse / g,
+    ps); none: off."""
+    r = hyb.get('ref') if hyb else None
+    return (float(r[0]), float(rd) * float(r[1]) / float(grav), float(r[2])) if r else None
+
 class World:
     def __init__(self, n=4, preset='w5', params=None, layers=None, state=None):
         """A world on level n from case `preset`. layers=K splits a one-layer case into K equal layers with
@@ -99,7 +106,8 @@ class World:
                            div_damp=P.get('div_damp', DIV_DAMP),
                            air=dict(t_ref=self.air.get('t_ref', 288.0), cp=self.gas['cp'], kappa=self.gas['kappa'], rd=self.gas['rd'],
                                     hyb_n=int((P.get('hybrid', self.air.get('hybrid')) or {}).get('n', 0)),
-                                    hyb_pgf=int((P.get('hybrid', self.air.get('hybrid')) or {}).get('pgf', 0))) if self.air else None,
+                                    hyb_pgf=int((P.get('hybrid', self.air.get('hybrid')) or {}).get('pgf', 0)),
+                                    hyb_ref=_hyb_ref((P.get('hybrid', self.air.get('hybrid')) or {}), self.gas['rd'], self.grav)) if self.air else None,
                            vmix=P.get('vmix', spec.get('vmix', 0.0)),
                            ri_mix=P.get('ri_mix', spec.get('ri_mix', 0.0)),
                            iface=visc4(self.grid, P.get('iface_U', spec.get('iface_U', IFACE_U if spec.get('air') else 0.0))),

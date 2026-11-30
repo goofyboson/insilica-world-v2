@@ -67,6 +67,9 @@ class Layers:
         self.hyb_n = int((air or {}).get('hyb_n', 0))     # (H1, #349) terrain-following layers at the bottom: their own hydrostatics in air_bern
         # (and their pressure force on pressure surfaces, hyb_pgf; hyb_pgf 0: the layer-mean form with air_bern's hydrostatics)
         self.Fp = cp.zeros((layers, dg.E), dtype=dg.dtype) if self.hyb_n > 0 and (air or {}).get('hyb_pgf', 0) else None
+        # (#352) the reference atmosphere's force subtracted in the zone: (T0, R lapse / g, ps; T0 0: off) and theta - theta_ref there
+        self.hyb_ref = tuple((air or {}).get('hyb_ref') or (0.0, 0.0, 1.0))
+        self.thg = cp.zeros((layers, dg.N), dtype=dg.dtype) if self.hyb_n > 0 and self.hyb_ref[0] > 0 else None
         # the dry air's constants (#216: a world's own gases; else cp 1004.6, kappa, R 287.04)
         self.cpa, self.kap, self.rda = (air or {}).get('cp', CP_DRY), (air or {}).get('kappa', KAPPA), (air or {}).get('rd', R_DRY)
         self.vmix = vmix                    # interfacial stress coefficient c (decision #39), h-units/s
@@ -144,7 +147,8 @@ class Layers:
         cL, eL = grid_dims(g.N, L), grid_dims(g.E, L)
         if self.air:
             k['air_bern'](*c1, (N, E, i32(L), hs, us, theta, self.b, R(self.grav), R(self.cpa), R(self.kap), R(P0), self.S,
-                                g.cellEdge, g.le, g.de, g.rA, self.B, self.pibar, i32(self.hyb_n), i32(1 if self.Fp is not None else 0)))
+                                g.cellEdge, g.le, g.de, g.rA, self.B, self.pibar, i32(self.hyb_n), i32(1 if self.Fp is not None else 0),
+                                R(self.hyb_ref[0]), R(self.hyb_ref[1]), R(self.hyb_ref[2]), self.thg if self.thg is not None else NULL))
             if self.Fp is not None:
                 k['hyb_pgf'](*e1, (N, E, i32(L), i32(self.hyb_n), hs, theta, self.b, R(self.grav), R(self.cpa), R(self.kap), R(P0),
                                    g.eI, g.eJ, g.de, self.Fp))
@@ -158,7 +162,7 @@ class Layers:
                                                self.rk if self.rk is not None else NULL))
         k['lay_slow'](*e1, (N, E, i32(L), self.pk, self.wf, self.hedge, us, self.B, g.eoeStart, g.eoe, g.eI, g.eJ, g.rde,
                             self.drag, self.stress, R(self.floor), R(self.nu4), self.L2 if self.nu4 else NULL,
-                            theta if self.air else NULL,
+                            (self.thg if self.thg is not None else theta) if self.air else NULL,
                             self.pibar if self.air else NULL, R(c * dt), R(self.thin), R(self.shelf), self.Tp, self.G, self.He,
                             self.ubs, self.sig if self.sig is not None else NULL, self.zm if self.sig is not None else NULL,
                             self.ob if self.ob is not None else NULL, R(self.cd_bot), self.cbot if self.cbot is not None else NULL,
@@ -242,7 +246,8 @@ class Layers:
         g, k, L, i32, R = self.dg, self.k, self.L, np.int32, self.real
         N, E = i32(g.N), i32(g.E)
         k['iface_lap'](*grid_dims(g.N), (N, i32(L), h, g.cellEdge, g.eI, g.eJ, g.le, g.de, g.areaCell, R(self.grav), self.Dp))
-        k['iface_flux'](*grid_dims(g.E), (N, E, i32(L), self.Dp, g.eI, g.eJ, g.de, R(self.iface), R(self.grav), self.Fs, self.Fs, h, R(self.floor)))
+        k['iface_flux'](*grid_dims(g.E), (N, E, i32(L), self.Dp, g.eI, g.eJ, g.de, R(self.iface), R(self.grav), self.Fs, self.Fs, h, R(self.floor),
+                                          i32(self.hyb_n)))
         k['lay_scale'](*grid_dims(g.N, L), (N, E, h, self.Fs, g.cellEdgeAsc, g.eI, g.le, g.areaCell, R(dt), R(self.floor), self.Si))
         k['lay_limit'](*grid_dims(g.E, L), (N, E, g.eI, g.eJ, self.Si, g.le, R(dt), self.Fs, Fm))
         k['iface_heat'](*grid_dims(g.E), (N, E, i32(L), self.Fs, self.Fs, self.Fs, h, theta, self.b, g.eI, g.eJ, g.de, R(self.grav), R(self.cpa),

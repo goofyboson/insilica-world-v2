@@ -64,3 +64,32 @@ def test_held_suarez(record):
            f'0–15° {east_trop:+.2f} m/s; poles (> 80°) worst {polar:.2f} m/s; kinetic energy days 301–400 / 201–300 ×{steady:.3f}; lower layer {h[1].sum() / h.sum() * 100:.1f}% of the mass; '
            f'step {w.dt:.0f} s', 'steady (±20%); upper jet 12–25 m/s (#41); westerlies 40–55°; easterlies 0–15°; poles < 5 m/s (#44)', ok)
     assert ok
+
+
+@pytest.mark.xdist_group('grid4')
+def test_hybrid_rest(record):
+    """HYBRID REST (V2-7 H1, SPEC #349-#351): the US Standard Atmosphere at rest over Earth's terrain, no physics, 30 days at n = 4: the
+    hybrid air (6 theta layers over 6 terrain-following) against theta layers alone; reported (limits to be agreed), mass exact"""
+    import cupy as cp
+    out = {}
+    for name in ('rest_theta', 'rest_hyb5'):
+        w = World(4, name)
+        g = w.grid
+        A = g.areaCell
+        m0 = float((w.h.sum(0) * cp.asarray(A)).sum())
+        e0 = w.core.energy(w.h, w.u, w.theta)
+        w.step(30 * int(round(86400 / w.dt)))
+        u, b = w.u.get(), w.b.get()
+        sp = np.sqrt(np.array([np.sum(cell_winds(g, u[k]) ** 2, 1) for k in range(w.L)]))
+        sea = b < 500
+        rms = lambda m: np.sqrt(np.average(sp[:, m] ** 2, axis=1, weights=A[m]))
+        out[name] = dict(L=w.L, max=float(np.abs(u).max()), sea=rms(sea), high=rms(b >= 2000), finite=bool(np.isfinite(u).all()),
+                         mass=abs(float((w.h.sum(0) * cp.asarray(A)).sum()) - m0) / m0, energy=(w.core.energy(w.h, w.u, w.theta) - e0) / e0)
+    th, hy = out['rest_theta'], out['rest_hyb5']
+    ok = th['finite'] and hy['finite'] and max(th['mass'], hy['mass']) <= 1e-13
+    f = lambda x: ' '.join(f'{v:.2f}' for v in x)
+    record('HYBRID REST', f"30 days from rest over Earth's terrain (n = 4, no physics): theta layers alone (L {th['L']}) edge wind max {th['max']:.1f} m/s, "
+           f"cell rms by layer over the sea {f(th['sea'])}, over > 2 km {f(th['high'])}; energy {th['energy']:+.1e}; hybrid (L {hy['L']}) max {hy['max']:.1f}, "
+           f"over the sea {f(hy['sea'])}, over > 2 km {f(hy['high'])}; energy {hy['energy']:+.1e}; mass {max(th['mass'], hy['mass']):.1e}",
+           'finite; mass ≤ 1e-13 (winds reported: limits to be agreed)', ok)
+    assert ok

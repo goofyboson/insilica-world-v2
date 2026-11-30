@@ -548,15 +548,16 @@ extern "C" __global__ void lay_mask(int E, int L, const real* mask, real* a) {
 // (column momentum exact) and the kinetic energy removed joins diss. A layer near empty has no mass to resist its
 // kinetic-energy gradient, which otherwise runs away cell by cell (n = 6). Thicker layers are untouched.
 extern "C" __global__ void xch_edge(int N, int E, int L, const real* wx, const real* hold, const int* eI, const int* eJ, real* u,
-                                    real* diss, const real* lap4, real nu4dt, real hthin, real floor_) {
+                                    real* diss, const real* lap4, real nu4dt, real hthin, real floor_, int plm) {
   LOOP1(e, E)
-  real mom[LMAX], hn[LMAX];
+  real mom[LMAX], hn[LMAX], u0[LMAX], h0[LMAX];
   real k0 = 0, v4 = 0;
   for (int k = 0; k < L; k++) {
     const real he = (real)0.5 * (hold[(size_t)k * N + eI[e]] + hold[(size_t)k * N + eJ[e]]);
     const real uk = u[(size_t)k * E + e];
     mom[k] = he * uk;
     hn[k] = he;
+    u0[k] = uk; h0[k] = he;
     k0 += he * uk * uk;
     if (lap4) v4 += he * uk * lap4[(size_t)k * E + e];
   }
@@ -570,7 +571,15 @@ extern "C" __global__ void xch_edge(int N, int E, int L, const real* wx, const r
       const real v = (real)0.5 * (wx[(size_t)k * N + eI[e]] + wx[(size_t)k * N + eJ[e]]);
       if (pass == 0 ? !(v > 0) : !(v < 0)) continue;
       const int d = v > 0 ? k + 1 : k;
-      const real ud = hn[d] > floor_ ? mom[d] / hn[d] : u[(size_t)d * E + e];
+      real ud = hn[d] > floor_ ? mom[d] / hn[d] : u[(size_t)d * E + e];
+      if (plm && d > 0 && d < L - 1) {
+        // (#351, the hybrid remap's) the slab next to the interface, on the donor's limited linear profile of the winds as they stood
+        const real a = u0[d - 1] - u0[d], b = u0[d] - u0[d + 1];
+        real s = 0;
+        if (a * b > 0) { const real c = (real)0.5 * (a + b), m = fmin(fabs(c), (real)2 * fmin(fabs(a), fabs(b))); s = c > 0 ? m : -m; }
+        const real f = fmin((real)1, fabs(v) / fmax(h0[d], (real)1e-30));
+        ud += (v > 0 ? (real)0.5 : (real)-0.5) * (1 - f) * s;
+      }
       mom[k] += v * ud; mom[k + 1] -= v * ud;
       hn[k] += v; hn[k + 1] -= v;
     }

@@ -871,7 +871,7 @@ PRESETS['mars_flat'] = dict(PRESETS['mars'], build=mars_build)
 # ---- V2-7 H1 (#349; docs/v2-7-hybrid-plan.md): hybrid air layers, terrain-following at the bottom, theta layers above ----
 HYB_N, HYB_TOP = 6, 0.22                            # six layers over the column's lowest 22% of its mass
 HYB_FRAC = tuple(x / 220.0 for x in (55.0, 50.0, 40.0, 30.0, 25.0, 20.0))   # top to bottom: ~55 ... 20 hPa at 1000 hPa
-HYBRID = dict(n=HYB_N, top=HYB_TOP, frac=HYB_FRAC)
+HYBRID = dict(n=HYB_N, top=HYB_TOP, frac=HYB_FRAC, tau=0.0, pgf=0)   # (#351: the zone's top restored every step; the layer-mean force)
 
 
 def _hs_drag_shares(edges_sigma):
@@ -957,3 +957,60 @@ PRESETS['rest_hyb5'] = dict(PRESETS['rest_hyb'], build=lambda g: rest_theta(g, T
                             air=dict(PRESETS['rest_hyb']['air'], physics=dict(theta_stars=list(REST_STARS[:5]) + [305.0] * HYB_N)))
 PRESETS['rest_theta'] = dict(build=lambda g: rest_theta(g, False), dt=lambda n: 900.0 * 2.0 ** (5 - n), visc4_U=15.0, tracer=False,
                              stress=0.0, air=dict(AIR, forcing='none', physics=dict(theta_stars=list(REST_STARS))))
+
+
+HS_STARS = (330.0, 310.0, 295.0)
+
+
+def held_suarez_layers(g, stars=HS_STARS, hybrid=True, seed=1):
+    """(H1, #351) Held & Suarez's start in theta layers between `stars` (from the top), each the mass-weighted theta of the area-mean
+    equilibrium profile between its edges, at rest and horizontally uniform with 0.1 K of seeded noise; with `hybrid`, the lowest
+    HYB_TOP of the column as HYB_N terrain-following layers. A like-for-like pair for the hybrid core (plain HS has two layers)."""
+    from .atmosphere import held_suarez_theta
+    A = g.areaCell / np.sum(g.areaCell)
+    p = np.linspace(100.0, MU_REF * GRAV, 4000)
+    th = np.array([float(np.sum(A * held_suarez_theta(x, g.lat))) for x in p[::8]])
+    th = np.interp(p, p[::8], th)
+    th = np.minimum.accumulate(th)                                   # (theta falling with pressure)
+    cum = np.concatenate([[0.0], np.cumsum(0.5 * (th[1:] + th[:-1]) * np.diff(p))])
+    mean = lambda a, b: (np.interp(b, p, cum) - np.interp(a, p, cum)) / max(b - a, 1e-6)
+    ps = MU_REF * GRAV
+    bot = ps * (1 - HYB_TOP) if hybrid else ps
+    pe = [p[0]] + [float(np.interp(-s, -th, p)) for s in stars] + [ps]
+    hs, ts = [], []
+    for k in range(len(stars) + 1):
+        a, b_ = min(pe[k], bot), min(pe[k + 1], bot)
+        hs.append(max(b_ - a, 0.0) / GRAV); ts.append(mean(a, b_) if b_ > a else stars[min(k, len(stars) - 1)])
+    if hybrid:
+        e = [bot]
+        for f in HYB_FRAC:
+            e.append(e[-1] + f * HYB_TOP * ps)
+        for j in range(HYB_N):
+            hs.append((e[j + 1] - e[j]) / GRAV); ts.append(mean(e[j], e[j + 1]))
+    L = len(hs)
+    h = np.maximum(np.array(hs)[:, None] * np.ones((1, g.N)), 10.0)
+    rng = np.random.default_rng(seed)
+    theta = np.array(ts)[:, None] + 0.1 * rng.standard_normal((L, g.N))
+    return h, np.zeros(g.N), np.zeros((L, g.E)), dict(theta=theta, Ts=np.zeros(g.N))
+
+
+def _hs_stress(hybrid):
+    """Held & Suarez's friction shares for held_suarez_layers' layers (their sigma spans; horizontally uniform, so from a stand-in
+    grid of latitudes)."""
+    from types import SimpleNamespace
+    lat = np.radians(np.linspace(-89.5, 89.5, 180))
+    g = SimpleNamespace(lat=lat, areaCell=np.cos(lat), N=lat.size, E=1)
+    h, _, _, _ = held_suarez_layers(g, HS_STARS, hybrid)
+    m = h[:, 0]
+    e = np.concatenate([[0.0], np.cumsum(m)]) / m.sum()
+    return [SURFACE_DRAG * s for s in _hs_drag_shares([(e[k], e[k + 1]) for k in range(len(m))])]
+
+
+PRESETS['hs_theta4'] = dict(PRESETS['held_suarez'], build=lambda g: held_suarez_layers(g, HS_STARS, False), stress=_hs_stress(False),
+                            air=dict(PRESETS['held_suarez']['air'], physics=dict(theta_stars=list(HS_STARS))))
+PRESETS['hs_hyb4'] = dict(PRESETS['held_suarez'], build=lambda g: held_suarez_layers(g, HS_STARS, True), stress=_hs_stress(True),
+                          air=dict(PRESETS['held_suarez']['air'], hybrid=HYBRID, physics=dict(theta_stars=list(HS_STARS) + [HS_STARS[-1]] * HYB_N)))
+PRESETS['rest_hyb4'] = dict(PRESETS['rest_hyb'], build=lambda g: rest_theta(g, True, REST_STARS[:4]),
+                            air=dict(PRESETS['rest_hyb']['air'], physics=dict(theta_stars=list(REST_STARS[:4]) + [315.0] * HYB_N)))
+PRESETS['rest_theta4'] = dict(PRESETS['rest_theta'], build=lambda g: rest_theta(g, False, REST_STARS[:4]),
+                              air=dict(PRESETS['rest_theta']['air'], physics=dict(theta_stars=list(REST_STARS[:4]))))

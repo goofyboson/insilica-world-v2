@@ -99,7 +99,7 @@ class World:
                            div_damp=P.get('div_damp', DIV_DAMP),
                            air=dict(t_ref=self.air.get('t_ref', 288.0), cp=self.gas['cp'], kappa=self.gas['kappa'], rd=self.gas['rd'],
                                     hyb_n=int((P.get('hybrid', self.air.get('hybrid')) or {}).get('n', 0)),
-                                    hyb_pgf=int((P.get('hybrid', self.air.get('hybrid')) or {}).get('pgf', 1))) if self.air else None,
+                                    hyb_pgf=int((P.get('hybrid', self.air.get('hybrid')) or {}).get('pgf', 0))) if self.air else None,
                            vmix=P.get('vmix', spec.get('vmix', 0.0)),
                            ri_mix=P.get('ri_mix', spec.get('ri_mix', 0.0)),
                            iface=visc4(self.grid, P.get('iface_U', spec.get('iface_U', IFACE_U if spec.get('air') else 0.0))),
@@ -171,6 +171,8 @@ class World:
                 self.hyb = Hybrid(self.dg, self.L, hyb['n'], hyb['top'], hyb['frac'], floor, self.grav, self.gas['cp'], self.gas['kappa'])
                 from .atmosphere import PAR_ORDER
                 self.hyb.stars = self.physics.par[len(PAR_ORDER):len(PAR_ORDER) + self.L - 1].copy()
+                tau = float(hyb.get('tau', 0.0))                    # (#351) the zone's top back to its share over tau (0: every step)
+                self.hyb.relax = min(1.0, self.dt / tau) if tau > 0 else 1.0
         else:
             self.moist = False
             self.hyb = None
@@ -432,7 +434,7 @@ class World:
                 self.core.exchange(self.physics.wx, self.h, self.u, self.M, self.psi, theta=self.theta)
                 if self.hyb is not None:                   # (H1, #349) the terrain-following layers' shares restored, with their air's theta,
                     self.hyb.remap(self.h, self.theta, self.q if self.moist else None, self.cw if self.moist else None)   # vapor, water, wind
-                    self.core.exchange(self.hyb.wx, self.h, self.u, self.M, self.psi, theta=self.theta, visc=False)
+                    self.core.exchange(self.hyb.wx, self.h, self.u, self.M, self.psi, theta=self.theta, visc=False, plm=self.hyb.plm > 0)
                 if self.gas_on:                            # (#217) the exchange's own moves already carried them in the column; their sources
                     gN, i32, R = grid_dims(self.grid.N), np.int32, self.dg.dtype.type
                     G = i32(len(GAS_TRACERS))

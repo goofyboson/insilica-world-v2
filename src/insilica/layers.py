@@ -66,7 +66,7 @@ class Layers:
         self.air = air
         self.hyb_n = int((air or {}).get('hyb_n', 0))     # (H1, #349) terrain-following layers at the bottom: their own hydrostatics in air_bern
         # (and their pressure force on pressure surfaces, hyb_pgf; hyb_pgf 0: the layer-mean form with air_bern's hydrostatics)
-        self.Fp = cp.zeros((layers, dg.E), dtype=dg.dtype) if self.hyb_n > 0 and (air or {}).get('hyb_pgf', 1) else None
+        self.Fp = cp.zeros((layers, dg.E), dtype=dg.dtype) if self.hyb_n > 0 and (air or {}).get('hyb_pgf', 0) else None
         # the dry air's constants (#216: a world's own gases; else cp 1004.6, kappa, R 287.04)
         self.cpa, self.kap, self.rda = (air or {}).get('cp', CP_DRY), (air or {}).get('kappa', KAPPA), (air or {}).get('rd', R_DRY)
         self.vmix = vmix                    # interfacial stress coefficient c (decision #39), h-units/s
@@ -254,7 +254,7 @@ class Layers:
         self.k['vmix_heat'](*grid_dims(g.N), (i32(g.N), i32(self.L), h, self.dissI, g.cellEdge, g.le, g.de, g.areaCell, R(self.grav),
                                               R(self.cpa), R(self.kap), R(P0), theta))
 
-    def exchange(self, wx, h, u, M, psi, theta=None, seq=False, visc=True):
+    def exchange(self, wx, h, u, M, psi, theta=None, seq=False, visc=True, plm=False):
         """Move thickness wx (L−1, N; m, positive upward across the interface below layer k) between layers with
         its tracer and momentum, conservatively (upwind). The caller keeps donors above the floor. For air (theta
         given) the kinetic energy the momentum mixing removed warms the column (decision #73), with the last step's ∇⁴
@@ -268,7 +268,7 @@ class Layers:
         v4 = heat and self.nu4 != 0 and visc
         k['xch_edge'](*grid_dims(g.E), (i32(g.N), i32(g.E), i32(self.L), wx, hold, g.eI, g.eJ, u, self.diss if heat else NULL,
                                          self.L2 if v4 else NULL, self.real(self.nu4dt if v4 else 0.0),
-                                         self.real(self.thin_wind if heat else 0.0), self.real(self.floor)))
+                                         self.real(self.thin_wind if heat else 0.0), self.real(self.floor), i32(1 if plm else 0)))
         self.mask(u, self.L)
         if heat:
             R = self.real

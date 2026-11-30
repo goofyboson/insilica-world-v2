@@ -942,7 +942,8 @@ __device__ void crossing(int L, const Par& P, real* mu, real* th, real* q, const
       dm -= down;
       if (gross) gross[2 * j + 1] = down;
     }
-    if (P.hyb_n > 0 && j >= L - 1 - P.hyb_n) dm = 0;          // (H1, #349: the terrain-following layers' interfaces are the remap's)
+    if (P.hyb_n > 0 && j >= L - P.hyb_n) dm = 0;              // (H1, #349: the terrain-following layers' interfaces are the remap's; #351: their
+                                                              // top is crossed as any theta* edge, the air heated past it rising)
     if (gross) gross[2 * j] = dm + gross[2 * j + 1];
     // (the net flow is the air of its own direction: air sinking from above carried the theta of the air below rising to meet it, and
     // emptied the layer above of heat it never held; #119)
@@ -979,7 +980,7 @@ __device__ void crossing(int L, const Par& P, real* mu, real* th, real* q, const
   for (int j = L - 2; j >= 0; j--) {
     const int a = j, b = j + 1;
     const real ts_ = tstar(j, L, P);
-    if (P.hyb_n > 0 && j >= L - 1 - P.hyb_n) continue;
+    if (P.hyb_n > 0 && j >= L - P.hyb_n) continue;
     if (mu[b] <= tiny && th[b] > ts_) {
       th[a] += mu[b] * pib[b] * (th[b] - ts_) / (mu[a] * pib[a]);
       th[b] = ts_;

@@ -180,6 +180,10 @@ class World:
                 from .atmosphere import PAR_ORDER
                 self.hyb.stars = self.physics.par[len(PAR_ORDER):len(PAR_ORDER) + self.L - 1].copy()
                 self.hyb.mixing = int(hyb.get('mix', 0))
+                self.hyb.sc = float(hyb.get('sc', 0.0))           # (#354) the top-down mixing from the boundary layer's top's cooling
+                self.hyb.ent = float(hyb.get('ent', 0.0))         # (#354) the entrainment at its top, Lock's A
+                if self.hyb.mixing and self.hyb.sc > 0:
+                    self.physics.qrk = cp.zeros((self.L, self.grid.N))
                 tau = float(hyb.get('tau', 0.0))                    # (#351) the zone's top back to its share over tau (0: every step)
                 self.hyb.relax = min(1.0, self.dt / tau) if tau > 0 else 1.0
         else:

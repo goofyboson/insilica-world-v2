@@ -133,7 +133,7 @@ extern "C" __global__ void hyb_remap(int N, int L, int n, real top, const real* 
 // exchange coefficients c go to cx (L, N) for the winds' solve on the edges (hyb_mix_u).
 extern "C" __global__ void hyb_mix(int N, int L, int n, real grav, real cp, real kappa, real p0, real rd, real dt, real kmin,
                                    const real* h, real* theta, real* q, real* cw, const real* Ts, const real* ch, const real* cd,
-                                   const real* uabs, const real* evap, real* cx, real* hbl) {
+                                   const real* uabs, const real* evap, real* cx, real* hbl, const real* qrk, real sc, real ent) {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= N) return;
   const int k0 = L - n, bot = L - 1;
@@ -180,6 +180,19 @@ extern "C" __global__ void hyb_mix(int N, int L, int n, real grav, real cp, real
   }
   const real ws = B > 0 ? cbrt(B * hb) : (real)0;
   if (hbl) hbl[i] = hb;
+  // (#354, sc) the boundary layer's top layer cooled by its radiation drives mixing from the top down (Lock et al. 2000): a stratocumulus
+  // deck's turbulence comes from its cloud top's longwave cooling, not the surface; with the surface-driven profile alone K fell to nothing
+  // at the top and the decks' layers stayed at 0.7-0.8 of saturation. V_sc = (g / theta dF / (rho cp) z_ml)^(1/3), dF the top layer's
+  // radiative cooling (W/m^2), z_ml its top's height; K_sc = 0.85 kappa V_sc z^2 / z_ml (1 - z / z_ml)^(1/2) below it
+  real vsc = 0, zml = 0;
+  int kt = bot;
+  for (int k = bot; k >= k0; k--) if (zi[k + 1] <= hb) kt = k;
+  if (sc > 0 && qrk) {
+    const real dF = fmax((real)0, -qrk[(size_t)kt * N + i]);
+    zml = zi[kt];
+    const real rt = pe[kt + 1] / (rd * th[kt] * pib[kt] / cp);
+    vsc = cbrt(grav / th[kt] * dF / (rt * cp) * zml);
+  }
   // the interfaces' exchange coefficients (the interface below layer k, k0 <= k < bot)
   real c[LMAX];
   for (int k = 0; k < L; k++) c[k] = 0;
@@ -191,10 +204,21 @@ extern "C" __global__ void hyb_mix(int N, int L, int n, real grav, real cp, real
       const real wsz = B > 0 ? cbrt(us * us * us + (real)0.6 * ws * ws * ws * zz / hb) : us / (1 + 5 * zz / fmax(Lmo, (real)1));
       K = fmax(kmin, (real)0.4 * wsz * zz * f * f);
     }
+    if (vsc > 0 && zz < zml) K += sc * (real)0.85 * (real)0.4 * vsc * zz * zz / zml * sqrt(1 - zz / zml);
     const real Ti = (real)0.5 * (th[k] * pib[k] + th[k + 1] * pib[k + 1]) / cp, rho = pe[k + 1] / (rd * Ti);
     const real dp = (real)0.5 * (pe[k + 2] - pe[k]);
     c[k] = rho * rho * grav * K / dp;
     rho_i[k] = rho;
+  }
+  // (#354, ent) entrainment at the boundary layer's top (Lock et al. 2000): w_e = A (w_m^3 + V_sc^3) / (z_i g dtheta_v / theta_v), A 0.23, the
+  // inversion's jump dtheta_v between the top layer and the one above (at least 0.5 K); as an exchange across that interface, rho w_e;
+  // the surface-driven K vanishes at the top, so the layer deepened only by the profile's own spread and stayed under its condensation level
+  if (ent > 0 && kt - 1 >= k0 - 1 && kt >= 1) {
+    const real qa = q ? q[(size_t)(kt - 1) * N + i] : (real)0, qt_ = q ? q[(size_t)kt * N + i] : (real)0;
+    const real dtv = fmax((real)0.5, th[kt - 1] * (1 + (real)0.61 * qa) - th[kt] * (1 + (real)0.61 * qt_));
+    const real we = ent * (wm * wm * wm + vsc * vsc * vsc) / (fmax(hb, (real)50) * grav * dtv / (th[kt] * (1 + (real)0.61 * qt_)));
+    const real rho = pe[kt] / (rd * (real)0.5 * (th[kt - 1] * pib[kt - 1] + th[kt] * pib[kt]) / cp);
+    if (kt - 1 >= k0) c[kt - 1] += rho * fmin(we, (real)0.05);
   }
   for (int k = 0; k < L; k++) cx[(size_t)k * N + i] = c[k];
   // implicit diffusion over the zone: (mu_k + dt (c_k + c_k-1)) x_k' - dt c_k x_k+1' - dt c_k-1 x_k-1' = mu_k x_k

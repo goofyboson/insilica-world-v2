@@ -1038,7 +1038,7 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
                                       real* tsurf, real* rainp, real* dgo, real* cap, real* qocean,
                                       real* qsw, const real* land, const real* soilcap, real* soil, real* pond, real* snow, real* cloudw, real* cloudo, const real* elev, real* flash,
                                       const real* radf, const real* swf, real* swalb, const real* ch, const real* lc, real* firn, real* xfer,
-                                      real* frost, real* co2x, const real* salb, real* seps) {
+                                      real* frost, real* co2x, const real* salb, real* seps, real* qrk) {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= N) return;
 #ifdef NL
@@ -1465,6 +1465,7 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
   }
   evap[i] = E;
   tsurf[i] = tsk;
+  if (qrk) for (int k = 0; k < L; k++) qrk[(size_t)k * N + i] = qrad[k];   // (H2, #354) each layer's radiative heating (W/m^2), for the zone's mixing
 #ifdef VAPDIAG
   // (diagnostics, #321: each layer's radiative heating qrad and the sensible heat it takes, W/m^2, rows 40 L + k and 41 L + k)
   if (dgo) for (int k = 0; k < L; k++) { dgo[(size_t)(40 * L + k) * N + i] = qrad[k]; dgo[(size_t)(41 * L + k) * N + i] = H * wbl[k] / mb; }

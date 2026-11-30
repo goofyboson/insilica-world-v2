@@ -110,6 +110,7 @@ class AirPhysics:
         self.sfc = self.p['sfc'] > 0       # the surface layer's exchange (V2-6b, #114): rho C_D U and rho C_H U per cell
         self.cd, self.ch = (z(N), z(N)) if self.sfc else (None, None)
         self.dgo = None                     # optional diagnostics array (rows x N; air_column), set by a caller
+        self.qrk = None                     # (H2, #354) each layer's radiative heating (W/m^2), when the hybrid zone's mixing reads it
         self.cover = None                   # land cover per cell (8 x N, cases.earth_cover; #132), set by World
         self.cloudo = z(4 * layers + 4, N)  # per layer cover, total cover, cloud effect on sunlight and longwave at the top (W/m²), per layer in-cloud longwave and shortwave optical depths (k-tables), and the liquid's share of the latter (#154)
         self.flash = z(N)                  # lightning, flashes/s/m² (#104)
@@ -185,7 +186,8 @@ class AirPhysics:
                                           self.ch if self.sfc else NULL, self.cover if self.cover is not None else NULL, firn if firn is not None else NULL,
                                           gx if gx is not None else NULL,
                                           self.frost if self.frost is not None else NULL, self.co2x if self.co2x is not None else NULL,
-                                          self.salb if self.salb is not None else NULL, self.seps if self.seps is not None else NULL))
+                                          self.salb if self.salb is not None else NULL, self.seps if self.seps is not None else NULL,
+                                          self.qrk if self.qrk is not None else NULL))
         k['advance_time']((1,), (1,), (t, R(dt)))
 
     def frost_mass(self, h, M, u, theta):

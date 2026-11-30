@@ -1047,5 +1047,22 @@ def earth10h(g):
 _H2_OFF = dict(bl_mix=0.0, bl_q=0.0, ml_clear=0.0, cu_cloud=0.0, cb_dp=0.0, cu_dth=0.0, cu_dp=0.0, cl_layers=1.0, bl_lcl=0.0,
                bl_reach=0.0, ml_moist=0.0, buoy_v=0.0, mu_bl=150.0)
 PRESETS['earth10h'] = dict(PRESETS['earth10w'], build=earth10h, stress=[0.0] * (len(H2_STARS) + 1 + HYB_N),
-                           air=dict(PRESETS['earth10w']['air'], hybrid=dict(HYBRID, mix=1),
+                           air=dict(PRESETS['earth10w']['air'], hybrid=dict(HYBRID, mix=1, sc=0.0, ent=0.0),   # (#354: sc, Lock's top-down mixing, and ent, its entrainment: options, off)
                                     physics=dict(PRESETS['earth10w']['air']['physics'], theta_stars=list(H2_STARS) + [305.0] * HYB_N, **_H2_OFF)))
+
+
+def earth10h_n(g, n, frac):
+    """earth10h with n terrain-following layers of shares frac (probe of the zone's resolution, #354)."""
+    global HYB_N, HYB_FRAC
+    keep = HYB_N, HYB_FRAC
+    HYB_N, HYB_FRAC = n, tuple(frac)
+    try:
+        return earth10h(g)
+    finally:
+        HYB_N, HYB_FRAC = keep
+
+
+_F9 = tuple(x / 220.0 for x in (30.0, 30.0, 25.0, 25.0, 25.0, 25.0, 20.0, 20.0, 20.0))
+PRESETS['earth10h9'] = dict(PRESETS['earth10h'], build=lambda g: earth10h_n(g, 9, _F9), stress=[0.0] * (len(H2_STARS) + 1 + 9),
+                            air=dict(PRESETS['earth10h']['air'], hybrid=dict(PRESETS['earth10h']['air']['hybrid'], n=9, frac=_F9),
+                                     physics=dict(PRESETS['earth10h']['air']['physics'], theta_stars=list(H2_STARS) + [305.0] * 9)))

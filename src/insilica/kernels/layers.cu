@@ -117,7 +117,7 @@ extern "C" __global__ void lay_bern(int N, int E, int L, const real* h, const re
 // above interface m), so B_k = M_k - Phi_k + K_k (decision #55).
 extern "C" __global__ void air_bern(int N, int E, int L, const real* h, const real* u, const real* theta, const real* b,
                                     real grav, real cp, real kappa, real p0, const real* S, const int* cellEdge, const real* le,
-                                    const real* de, const real* areaCell, real* B, real* pibar, int nh) {
+                                    const real* de, const real* areaCell, real* B, real* pibar, int nh, int pz) {
   LOOP1(i, N)
   // one pow per interface: x_k = (p_k / p0)^kappa; then pi_k = cp x_k and p^(kappa+1) / p0^kappa = p x
   real xb[LMAX];
@@ -154,6 +154,8 @@ extern "C" __global__ void air_bern(int N, int E, int L, const real* h, const re
       Mk[k] = Pm + tk * pim;
       Phi = Pm + (real)0.5 * (tk + tt) * (pim - pit);
     }
+    // (#349) their pressure force is hyb_pgf's, on pressure surfaces: here only the fast mode's linear part stays in B (M 0, pibar 0)
+    if (pz) for (int k = kl; k < L; k++) { Mk[k] = 0; pibar[(size_t)k * N + i] = 0; }
     // the theta layers above from there: Montgomery's at the lowest one's bottom, then as before
     const int kz = kl - 1;
     if (kz >= 0) M = Phi + theta[(size_t)kz * N + i] * cp * xb[kz];
@@ -297,7 +299,7 @@ extern "C" __global__ void lay_slow(int N, int E, int L, const fast* pk, const f
                                     const real* de, const real* drag, const real* stress,
                                     real floor_, real nu4, const real* lap4, const real* theta, const real* pibar,
                                     real dts, real thin, real shelf, real* Tp, real* G, real* He, real* ubs,
-                                    const real* sig, const real* zm, const real* ob, real cd_bot, const real* cbot, const real* rk) {
+                                    const real* sig, const real* zm, const real* ob, real cd_bot, const real* cbot, const real* rk, const real* Fp) {
   LOOP1(e, E)
   real T[LMAX], hev[LMAX], sqk[LMAX];
   real H = 0, U = 0, GT = 0;
@@ -333,6 +335,7 @@ extern "C" __global__ void lay_slow(int N, int E, int L, const fast* pk, const f
     const real rr = rk ? rk[(size_t)k * E + e] : (real)1;
     real d = rk ? rr * (Q - DIVBY(sq * (Bl[eJ[e]] - Bl[eI[e]]), de[e])) - (drag[k] + (1 - sq) / (real)21600) * ul[e]
                 : Q - DIVBY(sq * (Bl[eJ[e]] - Bl[eI[e]]), de[e]) - (drag[k] + (1 - sq) / (real)21600) * ul[e];
+    if (Fp) d += rr * Fp[(size_t)k * E + e];          // (H1, #349) the terrain-following layers' pressure force on pressure surfaces
     real ck = stress[k];
     if (k == L - 1 && (cd_bot > 0 || cbot)) {
       // (V2-6f, #228, with tides) the bottom layer's quadratic stress cd |u| (|u| from its normal and TRiSK tangential
@@ -788,4 +791,70 @@ extern "C" __global__ void iface_heat(int N, int E, int L, const real* Fi, const
     d -= fabs(dF) * (M[rc][k] - M[dn][k] + pib[rc][k] * (th_c - th_r) + Kc[rc][k] - Kc[dn][k]);
   }
   diss[e] = d * dt / de[e];
+}
+
+
+// (V2-7 H1, #349) The terrain-following layers' pressure force on pressure surfaces. A layer that follows the ground sits at different
+// heights in neighbouring columns; its layer-mean force -grad M + pibar grad theta then leaves the difference of two large terms that
+// do not cancel over steep ground (REST: 24 m/s a day over the n = 4 grid's 3 km steps). Here each column's height is rebuilt as a
+// function of Exner at its layers' mass-mean Exner levels (the zone and the transition layer above it, theta linear in Exner between the
+// levels, as air_bern's hydrostatics; constant below the lowest level and above the highest), and the force on layer k at an edge is
+// -(Phi_J - Phi_I) / de at the pressure p* halfway between the layer's two levels: -grad_p Phi, the hydrostatic pressure force, exact
+// for air at rest. Fp (L, E) receives it for the layers from the transition layer down, 0 above.
+__device__ void hyb_column(int i, int N, int L, int kl, const real* h, const real* theta, const real* b, real grav, real cp, real kappa,
+                           real p0, real* pim, real* phm, real* thk) {
+  real xb[LMAX];
+  real p = 0, xt = 0;
+  for (int k = 0; k < L; k++) {
+    const real pt = p;
+    p = p + grav * h[(size_t)k * N + i];
+    const real x = pow(p / p0, kappa);
+    xb[k] = x;
+    pim[k] = cp * (p * x - pt * xt) / ((kappa + 1) * (p - pt));
+    thk[k] = theta[(size_t)k * N + i];
+    xt = x;
+  }
+  real Phi = grav * b[i];
+  for (int k = L - 1; k >= kl; k--) {
+    const real tk = thk[k];
+    const real tb = k == L - 1 ? tk : (real)0.5 * (tk + thk[k + 1]);
+    const real tt = k == 0 ? tk : (real)0.5 * (tk + thk[k - 1]);
+    const real pib = cp * xb[k], pit = k > 0 ? cp * xb[k - 1] : (real)0;
+    const real Pm = Phi + (real)0.5 * (tb + tk) * (pib - pim[k]);
+    phm[k] = Pm;
+    Phi = Pm + (real)0.5 * (tk + tt) * (pim[k] - pit);
+  }
+  // (the theta layer above, constant theta through it: its level's height from the transition layer's top)
+  if (kl >= 1) phm[kl - 1] = Phi + thk[kl - 1] * (cp * xb[kl - 1] - pim[kl - 1]);
+}
+
+__device__ real hyb_phi_at(real pis, int L, int kl, const real* pim, const real* phm, const real* thk) {
+  if (pis >= pim[L - 1]) return phm[L - 1] - thk[L - 1] * (pis - pim[L - 1]);   // (below the lowest level: its theta; on the column's own slope was worse)
+  const int top = kl >= 1 ? kl - 1 : kl;
+  if (pis <= pim[top]) return phm[top] + thk[top] * (pim[top] - pis);
+  int k = L - 1;
+  while (k > top + 1 && pim[k - 1] > pis) k--;
+  const real w = (pim[k] - pis) / (pim[k] - pim[k - 1]);
+  const real ts = thk[k] + w * (thk[k - 1] - thk[k]);
+  return phm[k] + (real)0.5 * (thk[k] + ts) * (pim[k] - pis);
+}
+
+extern "C" __global__ void hyb_pgf(int N, int E, int L, int nh, const real* h, const real* theta, const real* b, real grav, real cp,
+                                   real kappa, real p0, const int* eI, const int* eJ, const real* de, real* Fp) {
+  LOOP1(e, E)
+  const int kl = L - nh - 1 >= 1 ? L - nh - 1 : L - nh;
+  real pa[LMAX], fa[LMAX], ta[LMAX], pc[LMAX], fc[LMAX], tc[LMAX];
+  const int i = eI[e], j = eJ[e];
+  hyb_column(i, N, L, kl, h, theta, b, grav, cp, kappa, p0, pa, fa, ta);
+  hyb_column(j, N, L, kl, h, theta, b, grav, cp, kappa, p0, pc, fc, tc);
+  for (int k = 0; k < L; k++) {
+    real f = 0;
+    if (k >= kl) {
+      // p* halfway (in pressure) between the layer's mass-mean Exner levels of the two columns
+      const real p1 = p0 * pow(pa[k] / cp, (real)1 / kappa), p2 = p0 * pow(pc[k] / cp, (real)1 / kappa);
+      const real pis = cp * pow((real)0.5 * (p1 + p2) / p0, kappa);
+      f = -(hyb_phi_at(pis, L, kl, pc, fc, tc) - hyb_phi_at(pis, L, kl, pa, fa, ta)) / de[e];
+    }
+    Fp[(size_t)k * E + e] = f;
+  }
 }

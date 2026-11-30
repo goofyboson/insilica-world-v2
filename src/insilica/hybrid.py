@@ -19,13 +19,15 @@ class Hybrid:
         self.wx = cp.zeros((max(L - 1, 1), dg.N))
         self.k = dg.kernel('hyb_remap', 'hybrid.cu')
         self.efix = 1
+        self.stars = None                             # (the interfaces' theta*, from the top: where the zone's surplus belongs)
+        self.relax = 1.0                              # (the share of the way back to the shares each step; 1: all)
 
     def remap(self, h, theta, q=None, cw=None):
         """Theta, vapor and cloud water moved (in place); self.wx the mass moved up across each interface, for Layers.exchange."""
         g, i32, R = self.dg, np.int32, self.dg.dtype.type
         self.k(*grid_dims(g.N), (i32(g.N), i32(self.L), i32(self.n), R(self.top), self.frac, R(self.floor), R(self.grav), R(self.cp),
                                  R(self.kappa), R(P0), h, theta, q if q is not None else NULL, cw if cw is not None else NULL,
-                                 self.wx, i32(self.efix)))
+                                 self.wx, i32(self.efix), R(self.relax), self.stars if self.stars is not None else NULL))
 
 
 def split(h, theta, n, top, frac, q=None, u=None, eI=None):

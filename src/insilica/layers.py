@@ -65,6 +65,8 @@ class Layers:
         self.fV = dg.fV * rotation
         self.air = air
         self.hyb_n = int((air or {}).get('hyb_n', 0))     # (H1, #349) terrain-following layers at the bottom: their own hydrostatics in air_bern
+        # (and their pressure force on pressure surfaces, hyb_pgf; hyb_pgf 0: the layer-mean form with air_bern's hydrostatics)
+        self.Fp = cp.zeros((layers, dg.E), dtype=dg.dtype) if self.hyb_n > 0 and (air or {}).get('hyb_pgf', 1) else None
         # the dry air's constants (#216: a world's own gases; else cp 1004.6, kappa, R 287.04)
         self.cpa, self.kap, self.rda = (air or {}).get('cp', CP_DRY), (air or {}).get('kappa', KAPPA), (air or {}).get('rd', R_DRY)
         self.vmix = vmix                    # interfacial stress coefficient c (decision #39), h-units/s
@@ -90,7 +92,7 @@ class Layers:
         k = lambda n, f='layers.cu': dg.kernel(n, f)
         self.k = {n: k(n) for n in ('lay_eta', 'lay_ubar', 'lay_bern', 'air_bern', 'air_gfast', 'lay_slow', 'bt_eta', 'bt_u', 'lay_flux', 'lay_scale',
                                     'lay_limit', 'lay_h', 'lay_u', 'xch_cell', 'xch_edge', 'lay_vmix', 'lay_rimix', 'iface_lap', 'iface_flux', 'iface_heat', 'vmix_heat', 'lay_edge_hq',
-                                    'air_stiff', 'af_muphi', 'af_u', 'af_flux', 'lay_mask', 'lay_onbed')}
+                                    'air_stiff', 'af_muphi', 'af_u', 'af_flux', 'lay_mask', 'lay_onbed', 'hyb_pgf')}
         # lay_slow's gathers: each edge's (h_e, u, q_e) per layer packed together, and the PV weights, 32-bit when mixed (#106)
         self.pk = cp.zeros(3 * layers * dg.E, dtype=cp.float32 if dg.mixed else dg.dtype)
         self.wf = dg.w.astype(cp.float32) if dg.mixed else dg.w
@@ -142,7 +144,10 @@ class Layers:
         cL, eL = grid_dims(g.N, L), grid_dims(g.E, L)
         if self.air:
             k['air_bern'](*c1, (N, E, i32(L), hs, us, theta, self.b, R(self.grav), R(self.cpa), R(self.kap), R(P0), self.S,
-                                g.cellEdge, g.le, g.de, g.rA, self.B, self.pibar, i32(self.hyb_n)))
+                                g.cellEdge, g.le, g.de, g.rA, self.B, self.pibar, i32(self.hyb_n), i32(1 if self.Fp is not None else 0)))
+            if self.Fp is not None:
+                k['hyb_pgf'](*e1, (N, E, i32(L), i32(self.hyb_n), hs, theta, self.b, R(self.grav), R(self.cpa), R(self.kap), R(P0),
+                                   g.eI, g.eJ, g.de, self.Fp))
         else:
             k['lay_bern'](*c1, (N, E, i32(L), hs, us, self.b, self.gp, g.cellEdge, g.le, g.de, g.areaCell, self.B,
                                 self.sig if self.sig is not None else NULL, self.zm if self.sig is not None else NULL,
@@ -157,7 +162,7 @@ class Layers:
                             self.pibar if self.air else NULL, R(c * dt), R(self.thin), R(self.shelf), self.Tp, self.G, self.He,
                             self.ubs, self.sig if self.sig is not None else NULL, self.zm if self.sig is not None else NULL,
                             self.ob if self.ob is not None else NULL, R(self.cd_bot), self.cbot if self.cbot is not None else NULL,
-                            self.rk if self.rk is not None else NULL))
+                            self.rk if self.rk is not None else NULL, self.Fp if self.Fp is not None else NULL))
         n = max(1, math.ceil(c * nfast))
         tau = R(c * dt / n)
         if self.air:

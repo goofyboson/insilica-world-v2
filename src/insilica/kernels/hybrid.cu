@@ -22,7 +22,7 @@ __device__ __forceinline__ void hyb_exner(int L, const real* mu, real grav, real
 }
 
 extern "C" __global__ void hyb_remap(int N, int L, int n, real top, const real* frac, real floor_, real grav, real cp, real kappa,
-                                     real p0, const real* h, real* theta, real* q, real* cw, real* wx, int efix) {
+                                     real p0, const real* h, real* theta, real* q, real* cw, real* wx, int efix, real relax, const real* stars) {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= N) return;
   real mu[LMAX], F[LMAX], hn[LMAX], th[LMAX], X[LMAX], Xq[LMAX], Xw[LMAX], pib[LMAX];
@@ -32,15 +32,37 @@ extern "C" __global__ void hyb_remap(int N, int L, int n, real top, const real* 
   // across the zone's interfaces and its top: the mass below each minus its share
   real c = 0, C = 0;
   for (int j = L - 2; j >= k0 - 1; j--) { c += mu[j + 1]; C += frac[j + 1 - k0] * top * M; F[j] = c - C; }
-  // what the zone needs comes from the theta layers above it, each down to its floor, from the lowest up
-  real need = -F[k0 - 1];
-  for (int k = k0 - 1; k >= 1 && need > 0; k--) {
-    const real left = mu[k] - need;
-    if (left >= floor_) break;
-    need = floor_ - left;
-    F[k - 1] = -need;
+  // (relax < 1: a share of the way back each step, so the layers' quick swings are not mixed through upwind every step)
+  if (relax < 1) for (int j = L - 2; j >= k0 - 1; j--) F[j] *= relax;
+  // each interface's air carries its donor's theta, vapor and cloud water (upwind), unless set below: ct, cq, cw_ (-1: upwind)
+  real ct[LMAX], cq[LMAX], cwc[LMAX];
+  for (int j = 0; j < L; j++) { ct[j] = -1; cq[j] = 0; cwc[j] = 0; }
+  const real s_up = F[k0 - 1];
+  if (s_up > 0 && stars) {
+    // (#349) the zone's surplus air rises to the theta layer its theta belongs in (the lowest whose top edge is above it), passing
+    // through the layers below that one unchanged: put in the layer above whatever its theta, it had made inversions over steep ground
+    const real tz = th[k0], qz = q ? q[(size_t)k0 * N + i] : (real)0, wz = cw ? cw[(size_t)k0 * N + i] : (real)0;
+    int t = k0 - 1;
+    while (t > 0 && stars[t - 1] <= tz && mu[t] <= floor_ * (real)1.001) t--;
+    for (int j = t; j <= k0 - 1; j++) { F[j] = s_up; ct[j] = tz; cq[j] = qz; cwc[j] = wz; }
+  } else if (s_up < 0) {
+    // what the zone needs comes from the theta layers above it, each down to its floor, from the lowest up; the air passing down
+    // through a layer is the air of the layers above that gave it (their theta, vapor and water), not the layer's own
+    real need = -s_up, gm = 0, gt = 0, gq = 0, gw = 0;
+    real give[LMAX];
+    int top_ = k0 - 1;
+    for (int k = k0 - 1; k >= 0 && need > 0; k--) {
+      const real g_ = fmin(need, fmax((real)0, mu[k] - floor_));
+      give[k] = g_; need -= g_; top_ = k;
+    }
+    for (int k = top_; k <= k0 - 1; k++) {                    // interface k (below layer k) carries all given at or above it
+      gm += give[k]; gt += give[k] * th[k];
+      if (q) gq += give[k] * q[(size_t)k * N + i];
+      if (cw) gw += give[k] * cw[(size_t)k * N + i];
+      F[k] = -gm;
+      if (gm > 0) { ct[k] = gt / gm; cq[k] = gq / gm; cwc[k] = gw / gm; }
+    }
   }
-  // upwind: each interface's air carries its donor's theta, vapor and cloud water
   for (int k = 0; k < L; k++) {
     hn[k] = mu[k]; X[k] = mu[k] * th[k];
     Xq[k] = q ? mu[k] * q[(size_t)k * N + i] : (real)0;
@@ -50,7 +72,9 @@ extern "C" __global__ void hyb_remap(int N, int L, int n, real top, const real* 
     const real v = F[j];
     if (v == 0) continue;
     const int d = v > 0 ? j + 1 : j;
-    const real xt = th[d], xq = q ? q[(size_t)d * N + i] : (real)0, xw = cw ? cw[(size_t)d * N + i] : (real)0;
+    const bool set = ct[j] >= 0;
+    const real xt = set ? ct[j] : th[d], xq = set ? cq[j] : (q ? q[(size_t)d * N + i] : (real)0),
+               xw = set ? cwc[j] : (cw ? cw[(size_t)d * N + i] : (real)0);
     hn[j] += v; hn[j + 1] -= v;
     X[j] += v * xt; X[j + 1] -= v * xt;
     Xq[j] += v * xq; Xq[j + 1] -= v * xq;

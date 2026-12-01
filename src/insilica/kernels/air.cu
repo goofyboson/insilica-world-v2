@@ -1864,6 +1864,29 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
       q0 = fmax(q0, fmin(qs, q0 + (1 - P.rh_crit) * qs));
     }
     real thp, qc, thp2, qc2;
+    // (H3, #357) in the hybrid zone the deep plume roots in the whole subcloud layer: the zone's layers whose tops the surface's root parcel
+    // reaches unsaturated, its root their mass-weighted theta and vapor (plus the thermals' moisture excess over the surface layer's), its mass
+    // drawn from each in proportion to its mass; rooted in the 20 hPa surface layer alone it drained it (~9% a step), the remap refilling it
+    // with the drier air above (the surface layer drier than the zone over it, against NCEP's moister)
+    real th0d = th0, q0d = q0, wsb[LMAX], msub = mu[bot] - P.floor_;
+    int ksb = bot;
+    if (P.hyb_n > 0) {
+      for (int pass = 0; pass < 2; pass++) {
+        real ptk = pi_;
+        ksb = bot;
+        for (int k = bot - 1; k >= L - P.hyb_n && k >= 1; k--) {   // (the zone's layers only, not the transition layer over them)
+          ptk -= P.grav * mu[k];
+          const real Tk_ = th0d * FPOW(ptk / P.p0, P.kappa);
+          if (Tk_ < 160 || q0d >= (real)qsat_a((fast)Tk_, (fast)ptk, P.ice_air)) break;
+          ksb = k;
+        }
+        real ms = 0, mt = 0, mq = 0;              // (each layer's draw in proportion to its mass above the floor)
+        for (int k = ksb; k <= bot; k++) { const real a_ = fmax((real)0, mu[k] - P.floor_); ms += a_; mt += a_ * th[k]; mq += a_ * q[k]; }
+        if (!(ms > 0)) { ksb = bot; th0d = th0; q0d = q0; break; }
+        th0d = mt / ms + fmax((real)0, th0 - th[bot]);
+        q0d = mq / ms + fmax((real)0, q0 - q[bot]);
+      }
+    }
     if (P.plume_deep > 0 && bot >= 2) {
      // core (#327): two members sharing the closure mass, a spectrum of entrainment rates even from 0 to twice the IFS's in two equal-mass
      // halves (core 0.5, core_ent 0.5: 0.5 and 1.5 times; in general the other's factor keeps the mass-weighted mean 1): the plumes that reach
@@ -1886,17 +1909,31 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
 #ifdef VAPDIAG
       real ptd_ = 0, tpo_[3 * LMAX];
       for (int k = 0; k < 3 * LMAX; k++) tpo_[k] = 0;
-      plume_ascent(bot, mu, th, th0, q0, pi_, P, A, kd, thp, qc, q, qx, lt, &G, &FZ, false, &ptd_, Gl, P.det_l > 0 ? Dl_ : (real*)0, tpo_);
+      plume_ascent(bot, mu, th, th0d, q0d, pi_, P, A, kd, thp, qc, q, qx, lt, &G, &FZ, false, &ptd_, Gl, P.det_l > 0 ? Dl_ : (real*)0, tpo_);
       if (dgo && mb == nmb - 1) for (int k = 0; k < L; k++) { dgo[(size_t)(48 * L + 46 + k) * N + i] = tpo_[k]; dgo[(size_t)(49 * L + 46 + k) * N + i] = tpo_[LMAX + k]; dgo[(size_t)(50 * L + 46 + k) * N + i] = tpo_[2 * LMAX + k]; }
       if (dgo && mb == nmb - 1) { dgo[(size_t)(48 * L + 40) * N + i] = kd; dgo[(size_t)(48 * L + 41) * N + i] = thp; dgo[(size_t)(48 * L + 42) * N + i] = A; dgo[(size_t)(48 * L + 43) * N + i] = ptd_; dgo[(size_t)(48 * L + 44) * N + i] = q0; dgo[(size_t)(48 * L + 45) * N + i] = 0; }
 #else
-      plume_ascent(bot, mu, th, th0, q0, pi_, P, A, kd, thp, qc, q, qx, lt, &G, &FZ, false, 0, Gl, P.det_l > 0 ? Dl_ : (real*)0);
+      plume_ascent(bot, mu, th, th0d, q0d, pi_, P, A, kd, thp, qc, q, qx, lt, &G, &FZ, false, 0, Gl, P.det_l > 0 ? Dl_ : (real*)0);
 #endif
       for (int k = 0; k <= bot; k++) xs += qx[k];
+      int kr = bot;
+      if (P.hyb_n > 0) {
+        kr = ksb > kd + 1 ? ksb : kd + 1;
+        if (kr > bot) kr = bot;
+        real ms = 0;
+        for (int k = kr; k <= bot; k++) ms += fmax((real)0, mu[k] - P.floor_);
+        for (int k = kr; k <= bot; k++) wsb[k] = ms > 0 ? fmax((real)0, mu[k] - P.floor_) / ms : (k == bot ? (real)1 : (real)0);
+        msub = ms;
+      }
       if (kd >= 0 && A > 0) {
         const real rise = thp - tstar(bot - 1, L, P);
-        mc = fmin(A / (rise > 1 ? rise : (real)1), mu[bot] - P.floor_) * OMEXP(dt / P.tau_conv);
-        if (P.plume_root > 0 && q0 > 0) mc = fmin(mc, mu[bot] * q[bot] / q0);   // (its moist root takes at most the layer's vapor)
+        mc = fmin(A / (rise > 1 ? rise : (real)1), msub) * OMEXP(dt / P.tau_conv);
+        if (P.plume_root > 0 && q0 > 0 && P.hyb_n <= 0) mc = fmin(mc, mu[bot] * q[bot] / q0);   // (its moist root takes at most the layer's vapor)
+        if (P.hyb_n > 0 && q0d > 0) {             // (no layer gives more vapor than it holds: its share mc w_k leaves with q_k + the excess)
+          real wq = 0; for (int k = kr; k <= bot; k++) wq += wsb[k] * q[k];
+          const real ex_ = fmax((real)0, q0d - wq);
+          for (int k = kr; k <= bot; k++) if (wsb[k] > 0) mc = fmin(mc, mu[k] * q[k] / (wsb[k] * (q[k] + ex_)));
+        }
         // the mixed boundary layer (V2-6b): plumes leave it through the clouds at its top, at most rho a w* with a their share there and w* the
         // free convection's velocity scale (Neggers, Stevens & Neelin 2006): a layer below its condensation level has no cloud to leave
         // through and deepens until it reaches it; above it, the deep convection's own closure decides
@@ -1924,10 +1961,11 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
         if (mc > 0) {
           // what it took in through the cloud layer (ent_cloud) rises with it to kd; a plume stopping in that layer only mixes there
           if (!(kd < bot - 1)) G = 1;
-          const real me = cu ? mc * (G_cu - 1) : fmin(mc * (G - 1), fmax((real)0, mu[bot - 1] - P.floor_)), qe = bot >= 1 ? q[bot - 1] : (real)0, the = bot >= 1 ? th[bot - 1] : (real)0;
+          // (#357: in the hybrid zone the layer it takes in from may also be one of its root's; what the root draws from it is left there)
+          const real me = cu ? mc * (G_cu - 1) : fmin(mc * (G - 1), fmax((real)0, mu[bot - 1] - P.floor_ - (P.hyb_n > 0 && kr <= bot - 1 ? mc * wsb[bot - 1] : (real)0))), qe = bot >= 1 ? q[bot - 1] : (real)0, the = bot >= 1 ? th[bot - 1] : (real)0;
           G = cu ? G_cu : 1 + me / mc;
           // the plume keeps l_det of its condensate and leaves it as cloud; the rest rains inside it (per kg leaving the bottom layer)
-          const real cond_ = cu ? cond_cu : q0 + (G - 1) * qe - G * qc - xs;
+          const real cond_ = cu ? cond_cu : q0d + (G - 1) * qe - G * qc - xs;
           const real cond = cu ? cond_cu : fmax((real)0, cond_);
           real det = cu ? det_cu : cloudy ? fmin(cond, P.l_det * G) : (real)0;
           // anv (#332): a share of what would rain leaves the plume's top as anvil cloud (the convective region's condensate carried into
@@ -1961,7 +1999,16 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
           const real Ec = column_energy(L, mu, pib, th, q, P);
           for (int k = 0; k < bot; k++) q[k] = fmax((real)0, q[k] + mc * qx[k] / mu[k]);
           SNAPS(4, 7)
-          move_mass(L, P, mu, th, q, pib, bot, kd, mc, th0, thp, q0, qarr, cloudy ? cl : (real*)0);
+          if (P.hyb_n > 0 && kr < bot) {
+            // (#357) from each subcloud layer below the one it stops in its share, at its own theta and vapor plus the excess (the vapor
+            // leaving is the root's q0d per kg; its theta the layers' own, the difference from th0d in the column's energy fix below)
+            const real exq = q0d - [&] { real a_ = 0; for (int k = kr; k <= bot; k++) a_ += wsb[k] * q[k]; return a_; }();
+            real thl[LMAX], ql_[LMAX];
+            for (int k = kr; k <= bot; k++) { thl[k] = th[k]; ql_[k] = q[k] + exq; }
+            for (int k = kr; k <= bot; k++)
+              move_mass(L, P, mu, th, q, pib, k, kd, mc * wsb[k], thl[k], thp, ql_[k], qarr, cloudy ? cl : (real*)0);
+          } else
+          move_mass(L, P, mu, th, q, pib, bot, kd, mc, th0d, thp, q0d, qarr, cloudy ? cl : (real*)0);
           SNAPS(5, 7)
           if (me > 0) move_mass(L, P, mu, th, q, pib, bot - 1, kd, me, the, thp, qe, qarr, cloudy ? cl : (real*)0);
           th[kd] += (Ec - column_energy(L, mu, pib, th, q, P)) / (mu[kd] * pib[kd]);
@@ -1981,6 +2028,8 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
               }
           }
           if (!cu) {
+            if (P.hyb_n > 0 && kr < bot) { for (int k = kr; k <= bot; k++) for (int j = kd; j < k; j++) wxo[j] += mc * wsb[k]; }
+            else
             for (int j = kd; j < bot; j++) wxo[j] += mc;
             for (int j = kd; j < bot - 1; j++) wxo[j] += me;
           }

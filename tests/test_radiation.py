@@ -18,11 +18,11 @@ GRAV, M_AIR, NA = 9.80665, 28.9647e-3, 6.02214076e23
 SUB_HPA = (0, 1, 5, 20, 50, 100, 150, 200, 300, 400, 500, 600, 700, 800, 900, 1e4)   # model-like sub-levels (#110)
 
 
-def lw_numpy(t, x, y, u, fh, Tt, Tb, Ts, groups, fc=None, tc=None, cia=None):
+def lw_numpy(t, x, y, u, fh, Tt, Tb, Ts, groups, fc=None, tc=None, cia=None, refl=0.0):
     """The model's longwave (lw_column) in NumPy: sub-levels' table positions x (log p), y (T), amounts u (sub x 5),
     H2O's place fh, edge temperatures Tt, Tb; groups (lists of sub-levels, top first), each with cloud cover fc and its
     sub-levels' cloud optical depths tc; cia (#226): (weight per sub-level, the pairs' table T x g x 1e40), collision-induced
-    absorption. Returns up and down from the air (group edges), the surface's transmission (per g-point), and the surface's
+    absorption; refl (#366): the share of the longwave reaching the surface it reflects (lw_refl, 1 - eps_s). Returns up and down from the air (group edges), the surface's transmission (per g-point), and the surface's
     Planck radiance per g-point."""
     lk, pg, tp0 = t['logk'], t['planck'], float(t['T_pl'][0])
     NT, NG = lk.shape[2], lk.shape[3]
@@ -59,7 +59,8 @@ def lw_numpy(t, x, y, u, fh, Tt, Tb, Ts, groups, fc=None, tc=None, cia=None):
             Id = through(Id, tau[s] + tc[s] * mu, Bb[s], Bt[s])
         I = (1 - fc[k]) * Ic + fc[k] * Id
         dn[k + 1] = np.pi * I
-    I, tr = np.zeros(NG), np.ones(NG)
+    I, tr = refl * I, np.ones(NG)
+    up[nk] = np.pi * I
     for k in range(nk - 1, -1, -1):
         Ic, Id, tcl, tcd = I.copy(), I.copy(), tr.copy(), tr.copy()
         for s in groups[k][::-1]:
@@ -156,12 +157,13 @@ def test_longwave(record):
         sub, radf, Ts = lw.sub.get().reshape(4 * L, 15, N), lw.radf.get(), w.Ts.get()
         tk, C = (t, None) if gases is None else (sets['wide'][0], lw.cia.get().astype(float))
         RW = L + 1
+        refl = 1 - float(w.physics.p['eps_s']) if w.physics.p.get('lw_refl', 0) > 0 else 0.0   # (#366) the surface's reflection
         cells = np.linspace(0, N - 1, 64).astype(int)
         for i in cells:
             S = sub[:, :, i].astype(float)
             groups = [list(range(4 * k, 4 * k + 4)) for k in range(L)]
             up, dn, tr, Bs = lw_numpy(tk, S[:, 2], S[:, 3], S[:, 4:9], S[:, 9], S[:, 0], S[:, 1], Ts[i], groups,
-                                      fc=S[::4, 11], tc=S[:, 10], cia=None if C is None else (S[:, 14], C))
+                                      fc=S[::4, 11], tc=S[:, 10], cia=None if C is None else (S[:, 14], C), refl=refl)
             ref = np.concatenate([up.sum(1), dn.sum(1), (tr * Bs).sum(1) / Bs.sum()])
             got = radf[:3 * RW, i]
             kern = max(kern, np.max(np.abs(got - ref)) / max(1.0, dn.sum(1)[-1]))

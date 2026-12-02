@@ -633,10 +633,13 @@ __device__ void plume_ascent(int bot, const real* mu, const real* th, real th0, 
   // the cloud layer as its clouds stop at every height (Siebesma et al. 2003)
   // (below its cloud base, unsaturated, the plume is tested as before: B > 0; untested, a dry plume rose through a cold column at 64 N, its
   // mass growing 263-fold, and its column's heat went to NaN)
+  // (#378) sorted from the first interface above its cloud base: in the layer where it saturates it still carries the dry thermal's deficit
+  // (untested below its condensation level, #356), which a real updraft crosses on its momentum; counted, 97-99% of BOMEX's spread stopped there
+  // with the root diluted (#377)
   real bmin_ = (real)1e30, Fc_ = 1;
-  bool cb_ = false;
+  bool cb_ = false, srt_ = false;
   if (Fs) for (int m = 0; m <= bot; m++) Fs[m] = 1;
-  auto sortb = [&](real B_, real p_) { if (!cb_) { const real T_ = tp * FPOW(p_ / P.p0, P.kappa); cb_ = T_ > 160 && qp >= (real)0.999 * (real)qsat_a((fast)T_, (fast)p_, P.ice_air); } if (!cb_) return B_ > 0; { bmin_ = fmin(bmin_, B_); Fc_ = (real)0.5 * erfc(-bmin_ / (P.sort_b * (real)1.41421356237)); } return Fc_ > (real)0.01; };
+  auto sortb = [&](real B_, real p_, bool if_) { if (!cb_) { const real T_ = tp * FPOW(p_ / P.p0, P.kappa); cb_ = T_ > 160 && qp >= (real)0.999 * (real)qsat_a((fast)T_, (fast)p_, P.ice_air); } if (!cb_) return B_ > 0; if (if_) srt_ = true; if (!srt_) return true; { bmin_ = fmin(bmin_, B_); Fc_ = (real)0.5 * erfc(-bmin_ / (P.sort_b * (real)1.41421356237)); } return Fc_ > (real)0.01; };
   // (ice_air: the condensate of a lift to pressure p_ freezes by its liquid share, warming the plume by Lf)
   auto lift = [&](real p_) {
     const real q_ = qp;
@@ -760,7 +763,10 @@ __device__ void plume_ascent(int bot, const real* mu, const real* th, real th0, 
         // (sort_b: in the closure's A, from cloud base, the spread's buoyant part: E[max(B + e, 0)] for e ~ N(0, sort_b), sort_b (x Phi(x) +
         // phi(x)), x = B / sort_b; the mean plume's B weighted by the surviving share was negative from cloud base in BOMEX's column, -0.1 to
         // -0.2 K, with 44% of the spread still buoyant, and the closure moved no mass)
-        last = sortb(tpv - tev, pl);
+        last = sortb(tpv - tev, pl, false);
+        // (in the hybrid zone, still unsaturated, it goes on untested to the layer's top, #356: a dry thermal's last sub-level below its condensation
+        // level stopped 97-99% of BOMEX's diluted plumes before the interface that sorting tests, #378)
+        if (!cb_ && P.hyb_n > 0 && k >= L - 1 - P.hyb_n && k > 0) last = true;
         real e_ = tpv - tev;
         if (cb_) { const real x_ = e_ / P.sort_b; e_ = P.sort_b * (x_ * (real)0.5 * erfc(-x_ * (real)0.70710678119) + exp((real)-0.5 * x_ * x_) * (real)0.39894228040); }
         sum += mu[k] / Mk * e_;
@@ -794,7 +800,7 @@ __device__ void plume_ascent(int bot, const real* mu, const real* th, real th0, 
     if (!last || k == 0 || (shal && !(P.cu_dth > 0 && k >= bot - 1 - P.ntr))) break;   // (the shallow plume stops in the cloud layer; with cu_dth, #143, in the cumulus layer or the cloud layer above it)
     pt -= P.grav * mu[k];
     lift(pt);
-    if (Fs) { if (!sortb(tp * (vf(qp) - ld()) - b * vf(qe_(k - 1)), pt)) break; Fs[k] = Fc_; continue; }
+    if (Fs) { if (!sortb(tp * (vf(qp) - ld()) - b * vf(qe_(k - 1)), pt, true)) break; Fs[k] = Fc_; continue; }
     if (!(P.pw0 > 0 && w2 >= 0) && !(tp * (vf(qp) - ld()) > b * vf(qe_(k - 1)))) break;   // not through the interface above (#356: with pw0, its w^2 decides)
   }
   if (lt) {                                     // what freezes between 0 and -40 C (to where it stops, if sooner), that band's depth in pressure, the energy

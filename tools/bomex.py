@@ -1,0 +1,150 @@
+"""(#368) BOMEX (Siebesma et al. 2003, JAS 60, 1201) in the model's columns: earth10h's state (relaxed45.iw2) with the dynamics off; in the
+sea cells within 5-30 deg of the equator the layers below 700 hPa set to BOMEX's initial thl/qt (mass means over each layer, hydrostatic
+from 1015 hPa), the wind held at BOMEX's u(z), SST held at 300.4 K, the model's radiation off there and BOMEX's large-scale forcing
+applied every step: subsidence w(z) (upwind between layers), -2 K/day radiative cooling below 1500 m (to 0 at 2500 m), -1.2e-8 /s of
+moisture advection below 300 m (to 0 at 500 m). Every step each process's change of each layer's theta, q and mass (driftbud4's hooks);
+hourly profiles. Args: state out.npz hours [k=v ...]"""
+import sys, numpy as np, cupy as cp
+from insilica.world import World
+from insilica.atmosphere import PAR_ORDER as PO_
+w = World.load(sys.argv[1]); g = w.grid; L = w.L; ph = w.physics; w.dynamics = False
+w.core.nu4dt = 0.0                                              # (no dynamics: no viscous smoothing in the exchange)
+HOURS = float(sys.argv[3])
+for kv in sys.argv[4:]:
+    k_, v_ = kv.split('='); ph.par[PO_.index(k_)] = float(v_); ph.p[k_] = float(v_); print('set', k_, v_)
+G, RD, CP, KAP = 9.80665, 287.04, 1004.64, 0.2857
+land = w.land.get().astype(bool); lat = np.degrees(g.lat)
+sel = ~land & (np.abs(lat) >= 5) & (np.abs(lat) < 30); SEL = cp.asarray(sel); A = g.areaCell * sel; WA = cp.asarray(A / A.sum())
+print('cells', sel.sum(), 'dt', w.dt, flush=True)
+# --- BOMEX's profiles on z (m)
+z = np.arange(0.0, 6001.0, 5.0)
+thl = np.interp(z, [0, 520, 1480, 2000, 3000], [298.7, 298.7, 302.4, 308.2, 311.85]); thl[z > 3000] = 311.85 + 3.65e-3 * (z[z > 3000] - 3000)
+qt = np.interp(z, [0, 520, 1480, 2000, 3000], [17.0, 16.3, 10.7, 4.2, 3.0]) / 1e3; qt[z > 3000] = np.maximum(3.0 - 1.2e-3 * (z[z > 3000] - 3000), 0.2) / 1e3
+p = np.empty_like(z); p[0] = 101500.0
+for i in range(1, len(z)):
+    T = thl[i - 1] * (p[i - 1] / 1e5) ** KAP
+    p[i] = p[i - 1] * np.exp(-G * (z[i] - z[i - 1]) / (RD * T * (1 + 0.608 * qt[i - 1])))
+uz = lambda zz: np.where(zz <= 700, -8.75, -8.75 + 1.8e-3 * (zz - 700))
+wz = lambda zz: np.where(zz <= 1500, -0.65e-2 * zz / 1500, np.where(zz <= 2100, -0.65e-2 * (2100 - zz) / 600, 0.0))
+radz = lambda zz: np.where(zz <= 1500, -2.0, np.where(zz <= 2500, -2.0 * (2500 - zz) / 1000, 0.0)) / 86400
+qadz = lambda zz: np.where(zz <= 300, -1.2e-8, np.where(zz <= 500, -1.2e-8 * (500 - zz) / 200, 0.0))
+zp = lambda pp: np.interp(-pp, -p, z)                               # (z of a pressure scaled to the 1015 hPa column)
+# --- the start: each layer below 700 hPa (by its mean pressure) gets BOMEX's mass mean over its pressure range
+h = w.h.get(); ps = h.sum(0) * G; pb = np.cumsum(h, 0) * G; pt = pb - h * G; pm = pt + h * G / 2
+th, q = w.theta.get(), w.q.get(); cw = w.cw.get()
+sc = 101500.0 / ps
+pin = p[::-1]
+cum = lambda X: np.concatenate([[0], np.cumsum(0.5 * (X[1:] + X[:-1]) * np.diff(pin))])  # (integrals over increasing pressure)
+Cth, Cq = cum(thl[::-1]), cum(qt[::-1])
+KB = [k for k in range(L) if np.all(pm[k, sel] > 7e4)]
+print('layers set to BOMEX', KB, 'mean hPa', [round(float((pm[k] * A).sum() / A.sum()) / 100) for k in KB], flush=True)
+for k in KB:
+    a, b = pt[k, sel] * sc[sel], pb[k, sel] * sc[sel]
+    th[k, sel] = (np.interp(b, pin, Cth) - np.interp(a, pin, Cth)) / (b - a)
+    q[k, sel] = (np.interp(b, pin, Cq) - np.interp(a, pin, Cq)) / (b - a)
+    cw[k, sel] = 0.0
+w.theta[...] = cp.asarray(th); w.q[...] = cp.asarray(q); w.cw[...] = cp.asarray(cw)
+# the wind: BOMEX's u (easterly) at each set layer's mean height, on every edge (the dynamics are off; only the cells' speed matters)
+xm = g.xm; east = np.stack([-xm[:, 1], xm[:, 0], np.zeros(len(xm))], 1); east /= np.linalg.norm(east, axis=1)[:, None]
+proj = (east * g.ne).sum(1)
+u0 = w.u.copy()
+for k in KB:
+    u0[k] = cp.asarray(float(uz(zp(float((pm[k] * A).sum() / A.sum()) * 101500.0 / float((ps * A).sum() / A.sum())))) * proj)
+w.u[...] = u0
+SST = 300.4
+def hold():
+    w.u[...] = u0
+    w.sea.T[0][...] = cp.where(SEL, SST, w.sea.T[0]); w.Ts[...] = cp.where(SEL, SST, w.Ts)
+hold()
+# --- the model's radiation off in the BOMEX columns
+frad = ph.radiate
+def nrad(*a, **kw):
+    r_ = frad(*a, **kw)
+    ph.lw.radf[:, SEL] = 0; ph.sw.swf[:, SEL] = 0
+    return r_
+ph.radiate = nrad
+# --- BOMEX's large-scale forcing
+ZP = cp.asarray
+def forcing():
+    hh = w.h; pb_ = cp.cumsum(hh, 0) * G; pm_ = pb_ - hh * G / 2; ps_ = pb_[-1]
+    zk = cp.asarray(zp((pm_ * (101500.0 / ps_)).get().ravel()).reshape(L, g.N))
+    zn = zk.get()
+    W_, R_, Q_ = ZP(wz(zn)), ZP(radz(zn)), ZP(qadz(zn))
+    dth = cp.zeros_like(w.theta); dq = cp.zeros_like(w.q)
+    for k in range(1, L):                                       # (subsidence: w < 0, upwind from the layer above)
+        dz = cp.maximum(zk[k - 1] - zk[k], 1.0)
+        dth[k] = -W_[k] * (w.theta[k - 1] - w.theta[k]) / dz; dq[k] = -W_[k] * (w.q[k - 1] - w.q[k]) / dz
+    dth += R_                                                   # (BOMEX's cooling is of thl, applied to theta)
+    dq += Q_
+    w.theta[...] = cp.where(SEL, w.theta + w.dt * dth, w.theta); w.q[...] = cp.where(SEL, cp.maximum(w.q + w.dt * dq, 0), w.q)
+# --- the per-process books (driftbud4's), one region
+ph.k['air_column'] = w.dg.kernel('air_column', 'air.cu', (f'-DNL={L}', '-DVAPDIAG', '-DHEATDIAG'))
+ph.dgo = cp.zeros((53 * L + 48, g.N))
+ST = ['forcing', 'surface', 'radiate', 'col 0-1 pre-heat', 'col 1-2 heat+cond', 'col 2-3 cross/ML', 'col 3-7 deep plume', 'col 7-8 shallow',
+      'col 8-9 rain evap', 'col 9-end + exchange', 'remap+exchange', 'mix', 'other']
+acc = cp.zeros((len(ST), 3, L)); cur = {}
+def state():
+    return w.h * w.theta, w.h * w.q, w.h.copy()
+def book(si, a, b):
+    ma, mb_ = cp.maximum(a[2], 1e-9), cp.maximum(b[2], 1e-9)
+    acc[si, 0] += ((b[0] / mb_ - a[0] / ma) * b[2]) @ WA; acc[si, 1] += ((b[1] / mb_ - a[1] / ma) * b[2]) @ WA; acc[si, 2] += (b[2] - a[2]) @ WA
+calls = {'exchange': 0}
+def pre_post(obj, name, si_pre, si):
+    f = getattr(obj, name)
+    def gg(*a, **kw):
+        s = state(); book(si_pre, cur['s'], s)
+        r_ = f(*a, **kw)
+        s2 = state(); book(si, s, s2); cur['s'] = s2
+        return r_
+    setattr(obj, name, gg)
+pre_post(ph, 'surface', 12, 1)
+pre_post(ph, 'radiate', 12, 2)
+fcol = ph.column
+def gcol(*a, **kw):
+    s = state(); book(12, cur['s'], s)
+    r_ = fcol(*a, **kw)
+    d = ph.dgo
+    def snap(n):
+        return d[15 * L - 2 + n * L: 15 * L - 2 + (n + 1) * L], d[5 * L - 2 + n * L: 5 * L - 2 + (n + 1) * L], d[25 * L + 2 + n * L: 25 * L + 2 + (n + 1) * L]
+    seq = [0, 1, 2, 3, 7, 8, 9]
+    book(12, s, snap(0))
+    for j in range(len(seq) - 1):
+        book(3 + j, snap(seq[j]), snap(seq[j + 1]))
+    cur['s'] = snap(9)
+    return r_
+ph.column = gcol
+fx = w.core.exchange
+def gx(*a, **kw):
+    r_ = fx(*a, **kw)
+    calls['exchange'] += 1
+    s = state(); book(9 if calls['exchange'] == 1 else 10, cur['s'], s); cur['s'] = s
+    return r_
+w.core.exchange = gx
+pre_post(w.hyb, 'remap', 12, 10)
+pre_post(w.hyb, 'mix', 12, 11)
+# --- the run
+nstep = int(round(HOURS * 3600 / w.dt)); hr = int(round(3600 / w.dt))
+prof = []; books = []; fl = []
+def snapshot():
+    hh = w.h; pb_ = cp.cumsum(hh, 0) * G; pm_ = pb_ - hh * G / 2
+    cov = ph.cloudo[:L]
+    return np.stack([(x @ WA).get() for x in (pm_, w.theta, w.q, w.cw, cov, hh)])
+prof.append(snapshot())
+for s_ in range(nstep):
+    calls['exchange'] = 0
+    hold()
+    cur['s'] = state(); forcing(); s1 = state(); book(0, cur['s'], s1); cur['s'] = s1
+    w.step(1, graph=False)
+    book(12, cur['s'], state())
+    if (s_ + 1) % hr == 0:
+        prof.append(snapshot()); books.append(acc.get() / hr); acc[...] = 0
+        th0 = w.h[-1] * 0
+        ev = float((ph.evap @ WA).get()); rn = float((ph.rain @ WA).get())
+        ch = ph.ch; tb = w.theta[-1] * ((cp.cumsum(w.h, 0)[-1] * G - w.h[-1] * G / 2) / 1e5) ** KAP
+        sh = float(((ch * CP * (SST - tb)) @ WA).get()) if ch is not None else np.nan
+        fl.append((ev * 2.5e6, sh, rn * 86400))
+        P_ = prof[-1]
+        print(f'h {(s_ + 1) // hr:3d}  LH {ev * 2.5e6:6.1f} SH~{sh:5.1f} W/m2 rain {rn * 86400:5.2f} mm/d | q g/kg (bottom up) '
+              + ' '.join(f'{P_[2, k] * 1e3:5.2f}' for k in range(L - 1, L - 9, -1)) + ' | cover ' + ' '.join(f'{P_[4, k]:.3f}' for k in range(L - 1, L - 9, -1)), flush=True)
+np.savez(sys.argv[2], prof=np.array(prof), books=np.array(books), flux=np.array(fl), stages=np.array(ST), dt=w.dt,
+         z=z, p=p, thl=thl, qt=qt)

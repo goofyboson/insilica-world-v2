@@ -1,4 +1,4 @@
-"""(#368) BOMEX (Siebesma et al. 2003, JAS 60, 1201) in the model's columns: earth10h's state (relaxed45.iw2) with the dynamics off; in the
+"""(#368; #370: also the deep plume's trace at hours 1, 2, 3, 6, 12, 24 to out_tr.npz) BOMEX (Siebesma et al. 2003, JAS 60, 1201) in the model's columns: earth10h's state (relaxed45.iw2) with the dynamics off; in the
 sea cells within 5-30 deg of the equator the layers below 700 hPa set to BOMEX's initial thl/qt (mass means over each layer, hydrostatic
 from 1015 hPa), the wind held at BOMEX's u(z), SST held at 300.4 K, the model's radiation off there and BOMEX's large-scale forcing
 applied every step: subsidence w(z) (upwind between layers), -2 K/day radiative cooling below 1500 m (to 0 at 2500 m), -1.2e-8 /s of
@@ -105,8 +105,13 @@ pre_post(ph, 'radiate', 12, 2)
 fcol = ph.column
 def gcol(*a, **kw):
     s = state(); book(12, cur['s'], s)
+    env_ = (w.theta[:, SEL].get(), w.q[:, SEL].get(), w.h[:, SEL].get())
     r_ = fcol(*a, **kw)
     d = ph.dgo
+    if TR['on']:
+        TR['rec'].append(dict(th=env_[0], q=env_[1], h=env_[2], kd=d[48 * L + 40, SEL].get(), thp=d[48 * L + 41, SEL].get(), A=d[48 * L + 42, SEL].get(),
+                              ptd=d[48 * L + 43, SEL].get(), q0=d[48 * L + 44, SEL].get(), mc=d[48 * L + 45, SEL].get(),
+                              tp=d[48 * L + 46: 49 * L + 46, SEL].get(), qp=d[49 * L + 46: 50 * L + 46, SEL].get(), Mp=d[50 * L + 46: 51 * L + 46, SEL].get()))
     def snap(n):
         return d[15 * L - 2 + n * L: 15 * L - 2 + (n + 1) * L], d[5 * L - 2 + n * L: 5 * L - 2 + (n + 1) * L], d[25 * L + 2 + n * L: 25 * L + 2 + (n + 1) * L]
     seq = [0, 1, 2, 3, 7, 8, 9]
@@ -128,6 +133,7 @@ pre_post(w.hyb, 'mix', 12, 11)
 # --- the run
 nstep = int(round(HOURS * 3600 / w.dt)); hr = int(round(3600 / w.dt))
 prof = []; books = []; fl = []
+TR = dict(on=False, rec=[], hr=[]); THR = [1, 2, 3, 6, 12, 24]
 def snapshot():
     hh = w.h; pb_ = cp.cumsum(hh, 0) * G; pm_ = pb_ - hh * G / 2
     cov = ph.cloudo[:L]
@@ -137,6 +143,8 @@ for s_ in range(nstep):
     calls['exchange'] = 0
     hold()
     cur['s'] = state(); forcing(); s1 = state(); book(0, cur['s'], s1); cur['s'] = s1
+    TR['on'] = ((s_ // hr) + 1) in THR and s_ % hr == hr - 1
+    if TR['on']: TR['hr'].append(s_ // hr + 1)
     w.step(1, graph=False)
     book(12, cur['s'], state())
     if (s_ + 1) % hr == 0:
@@ -150,5 +158,6 @@ for s_ in range(nstep):
         P_ = prof[-1]
         print(f'h {(s_ + 1) // hr:3d}  LH {ev * 2.5e6:6.1f} SH~{sh:5.1f} W/m2 rain {rn * 86400:5.2f} mm/d (above bottom {rp[0]:.2f}, bottom {rp[1]:.2f}, plumes {rp[2]:.2f}) | q g/kg (bottom up) '
               + ' '.join(f'{P_[2, k] * 1e3:5.2f}' for k in range(L - 1, L - 9, -1)) + ' | cover ' + ' '.join(f'{P_[4, k]:.3f}' for k in range(L - 1, L - 9, -1)), flush=True)
+np.savez(sys.argv[2][:-4] + '_tr.npz', hr=np.array(TR['hr']), lat=lat[sel], **{f'{k}_{i}': v for i, r in enumerate(TR['rec']) for k, v in r.items()})
 np.savez(sys.argv[2], prof=np.array(prof), books=np.array(books), flux=np.array(fl), stages=np.array(ST), dt=w.dt,
          z=z, p=p, thl=thl, qt=qt)

@@ -10,7 +10,9 @@ from insilica.atmosphere import PAR_ORDER as PO_
 w = World.load(sys.argv[1]); g = w.grid; L = w.L; ph = w.physics; w.dynamics = False
 w.core.nu4dt = 0.0                                              # (no dynamics: no viscous smoothing in the exchange)
 HOURS = float(sys.argv[3])
+PTOP = 7e4                                                      # (ptop=Pa: the layers set to BOMEX, by their mean pressure)
 for kv in sys.argv[4:]:
+    if kv.startswith('ptop='): PTOP = float(kv[5:]); continue
     k_, v_ = kv.split('='); ph.par[PO_.index(k_)] = float(v_); ph.p[k_] = float(v_); print('set', k_, v_)
 G, RD, CP, KAP = 9.80665, 287.04, 1004.64, 0.2857
 land = w.land.get().astype(bool); lat = np.degrees(g.lat)
@@ -36,19 +38,20 @@ sc = 101500.0 / ps
 pin = p[::-1]
 cum = lambda X: np.concatenate([[0], np.cumsum(0.5 * (X[1:] + X[:-1]) * np.diff(pin))])  # (integrals over increasing pressure)
 Cth, Cq = cum(thl[::-1]), cum(qt[::-1])
-KB = [k for k in range(L) if np.all(pm[k, sel] > 7e4)]
+KB = [k for k in range(L) if np.any(pm[k, sel] > PTOP)]
 print('layers set to BOMEX', KB, 'mean hPa', [round(float((pm[k] * A).sum() / A.sum()) / 100) for k in KB], flush=True)
 for k in KB:
-    a, b = pt[k, sel] * sc[sel], pb[k, sel] * sc[sel]
-    th[k, sel] = (np.interp(b, pin, Cth) - np.interp(a, pin, Cth)) / (b - a)
-    q[k, sel] = (np.interp(b, pin, Cq) - np.interp(a, pin, Cq)) / (b - a)
-    cw[k, sel] = 0.0
+    m_ = sel & (pm[k] > PTOP)                                     # (the cells where this layer is below ptop)
+    a, b = pt[k, m_] * sc[m_], pb[k, m_] * sc[m_]
+    th[k, m_] = (np.interp(b, pin, Cth) - np.interp(a, pin, Cth)) / (b - a)
+    q[k, m_] = (np.interp(b, pin, Cq) - np.interp(a, pin, Cq)) / (b - a)
+    cw[k, m_] = 0.0
 w.theta[...] = cp.asarray(th); w.q[...] = cp.asarray(q); w.cw[...] = cp.asarray(cw)
 # the wind: BOMEX's u (easterly) at each set layer's mean height, on every edge (the dynamics are off; only the cells' speed matters)
 xm = g.xm; east = np.stack([-xm[:, 1], xm[:, 0], np.zeros(len(xm))], 1); east /= np.linalg.norm(east, axis=1)[:, None]
 proj = (east * g.ne).sum(1)
 u0 = w.u.copy()
-for k in KB:
+for k in [k for k in KB if np.all(pm[k, sel] > 7e4)]:   # (the wind in the layers below 700 hPa)
     u0[k] = cp.asarray(float(uz(zp(float((pm[k] * A).sum() / A.sum()) * 101500.0 / float((ps * A).sum() / A.sum())))) * proj)
 w.u[...] = u0
 SST = 300.4
@@ -142,9 +145,10 @@ for s_ in range(nstep):
         ev = float((ph.evap @ WA).get()); rn = float((ph.rain @ WA).get())
         ch = ph.ch; tb = w.theta[-1] * ((cp.cumsum(w.h, 0)[-1] * G - w.h[-1] * G / 2) / 1e5) ** KAP
         sh = float(((ch * CP * (SST - tb)) @ WA).get()) if ch is not None else np.nan
-        fl.append((ev * 2.5e6, sh, rn * 86400))
+        rp = [float((ph.rainp[j] @ WA).get()) * 86400 for j in range(3)]
+        fl.append((ev * 2.5e6, sh, rn * 86400, *rp))
         P_ = prof[-1]
-        print(f'h {(s_ + 1) // hr:3d}  LH {ev * 2.5e6:6.1f} SH~{sh:5.1f} W/m2 rain {rn * 86400:5.2f} mm/d | q g/kg (bottom up) '
+        print(f'h {(s_ + 1) // hr:3d}  LH {ev * 2.5e6:6.1f} SH~{sh:5.1f} W/m2 rain {rn * 86400:5.2f} mm/d (above bottom {rp[0]:.2f}, bottom {rp[1]:.2f}, plumes {rp[2]:.2f}) | q g/kg (bottom up) '
               + ' '.join(f'{P_[2, k] * 1e3:5.2f}' for k in range(L - 1, L - 9, -1)) + ' | cover ' + ' '.join(f'{P_[4, k]:.3f}' for k in range(L - 1, L - 9, -1)), flush=True)
 np.savez(sys.argv[2], prof=np.array(prof), books=np.array(books), flux=np.array(fl), stages=np.array(ST), dt=w.dt,
          z=z, p=p, thl=thl, qt=qt)

@@ -36,4 +36,5 @@ for (a, b) in ((2, 6), (12, 24)):
     print('                         ' + ''.join(f'{M[k]:8.4f}' for k in ks))
     print('                         ' + ''.join(f'{M[k] / rho[k]:8.4f}' for k in ks))
 F = d['flux']
+if F.shape[1] > 3: print(f'rain by source h 12-24 (mm/day): condensation above the bottom layer {F[11:, 3].mean():.2f}, in it {F[11:, 4].mean():.2f}, plumes {F[11:, 5].mean():.2f}')
 print(f'fluxes h 3-6: LH {F[2:6, 0].mean():.1f} SH~{F[2:6, 1].mean():.1f} rain {F[2:6, 2].mean():.2f} mm/day; h 12-24: LH {F[11:, 0].mean():.1f} SH~{F[11:, 1].mean():.1f} rain {F[11:, 2].mean():.2f}')

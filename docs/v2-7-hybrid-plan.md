@@ -135,3 +135,22 @@ reference-atmosphere subtraction (`ref`) are kept as options, both off: neither 
 2. **The θ layers above the zone:** earth10's from 305 K up (proposed), or a set chosen anew.
 3. **Thresholds:** H2 is judged on the existing OBSERVED SEA limits; new records are reported only, their limits to be
    agreed after the first numbers.
+
+## 7. Benchmark cases against modern simulations (owner, 2026-12-03)
+
+Besides the climate tests (observations), the hybrid model is run on a few standard intercomparison cases. Each one is
+defined by a published initial sounding, surface forcing and large-scale forcing, so no data download is needed. Each
+has a published result from LES or cloud-resolving models to compare against. Each runs in the model's own columns
+(dynamics off, `tools/bomex.py`'s method) or as a whole aquaplanet. Each covers one regime the global model has to get
+right:
+
+| Case | Regime | Reference simulations | Compared |
+|---|---|---|---|
+| **BOMEX** (Siebesma et al. 2003) | non-precipitating trade cumulus | 10 LES | steady θ, q over hours 3–24 (the LES keeps the start); cloud-base mass flux ~0.03 m/s, falling through the cloud layer; tendencies by layer (`tools/bomex_budget.py`) |
+| **RICO** (vanZanten et al. 2011) | precipitating trade cumulus | 12 LES | surface rain (LES spread), cloud top, cloud cover, θ and q at 24 h |
+| **DYCOMS-II RF01** (Stevens et al. 2005) | marine stratocumulus | 16 LES | the deck kept (cover, liquid water path), entrainment rate ~0.4 cm/s, inversion height |
+| **RCE** (RCEMIP, Wing et al. 2018, 2020) | deep convection in equilibrium (SST 295/300/305 K) | the RCEMIP CRM and GCM ensemble | rain, column water vapor, temperature and humidity profiles, cloud fraction, and their change with SST |
+| **APE** aquaplanet (Neale & Hoskins 2000; Blackburn et al. 2013) | the whole planet's circulation | the APE GCM ensemble | zonal-mean rain (ITCZ strength and shape), jets, Hadley cell, cloud radiative effect |
+
+These are reported first. Pass ranges (taken from each reference ensemble's spread) go to the owner for agreement
+before they become tests. BOMEX is in use since #368. The others follow once BOMEX's cloud layer holds.

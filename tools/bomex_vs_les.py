@@ -1,0 +1,28 @@
+"""(#383) tools/bomex.py's npz against MicroHH's LES of the same case (cache/les/mhh_bomex24.npz from tools/les_bomex.py): each model layer's
+theta and vapor at hours 1, 3, 6, 12, 24 minus the LES's mean over that layer's height range, the plumes' mass flux through each layer's bottom
+against the LES's cloud mass flux (rho a w over cloudy points) there, and rain, by window. Args: npz [npz ...] (les=path to change the LES file)"""
+import sys, numpy as np
+G = 9.80665; ks = [10, 9, 8, 7, 6, 5]
+args = [a for a in sys.argv[1:] if not a.startswith('les=')]
+lf = ([a[4:] for a in sys.argv[1:] if a.startswith('les=')] or ['cache/les/mhh_bomex24.npz'])[0]
+E = np.load(lf); et, ez, ezh = E['t'], E['z'], E['zh']
+def les_layer(X, hr, zb, zt):                                    # (the LES's mean over [zb, zt] at hour hr)
+    i = np.argmin(abs(et - hr)); m = (ez >= zb) & (ez <= zt)
+    return X[i][m].mean() if m.any() else np.interp(0.5 * (zb + zt), ez, X[i])
+def les_win(X, a, b, zz): w = (et > a) & (et <= b); return np.interp(zz, ezh, X[w].mean(0))
+for f in args:
+    d = np.load(f); P = d['prof']; B = d['books']; ST = list(d['stages']); z, p = d['z'], d['p']; dt = float(d['dt']); F = d['flux']
+    pm, h = P[0, 0], P[0, 5]; sc = 101500.0 / (pm[-1] + h[-1] * G / 2)
+    zof = lambda pp: np.interp(-pp * sc, -p, z)
+    zb, zt, zm = zof(pm + h * G / 2), zof(pm - h * G / 2), zof(pm)
+    print(f'===== {f.split("/")[-1]}  (layer: mid height m [bottom-top])')
+    print('            ' + ''.join(f'{f"{zm[k]:.0f} [{zb[k]:.0f}-{zt[k]:.0f}]":>20s}' for k in ks))
+    for hr in (0, 1, 3, 6, 12, 24):
+        dth = [P[hr, 1, k] - les_layer(E['th'], hr, zb[k], zt[k]) for k in ks]
+        dq = [(P[hr, 2, k] - les_layer(E['qv'], hr, zb[k], zt[k])) * 1e3 for k in ks]
+        print(f'  h{hr:2d} dth/dq ' + ''.join(f'{f"{a:+6.2f} K {b:+6.2f}":>20s}' for a, b in zip(dth, dq)))
+    for a, b in ((0, 1), (1, 6), (12, 24)):
+        Bw = B[a:b].mean(0); dm = (Bw[ST.index('col 3-7 deep plume'), 2] + Bw[ST.index('col 7-8 shallow'), 2]) / dt
+        M = np.cumsum(dm)                                          # (kg/m2/s through each layer's bottom)
+        Ml = les_win(E['Mql'], a, b, zb)
+        print(f'  M h{a}-{b} kg/m2/s ours/LES ' + ''.join(f'{f"{M[k]:.4f}/{Ml[k]:.4f}":>20s}' for k in ks) + f'   rain {F[a:b, 2].mean():.2f} mm/d (LES ~0)')

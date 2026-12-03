@@ -11,8 +11,10 @@ w = World.load(sys.argv[1]); g = w.grid; L = w.L; ph = w.physics; w.dynamics = F
 w.core.nu4dt = 0.0                                              # (no dynamics: no viscous smoothing in the exchange)
 HOURS = float(sys.argv[3])
 PTOP = 7e4                                                      # (ptop=Pa: the layers set to BOMEX, by their mean pressure)
+SFX = 0                                                         # (sfx=1, #383: BOMEX's prescribed surface fluxes, as the LES's)
 for kv in sys.argv[4:]:
     if kv.startswith('ptop='): PTOP = float(kv[5:]); continue
+    if kv.startswith('sfx='): SFX = float(kv[4:]); continue
     k_, v_ = kv.split('='); ph.par[PO_.index(k_)] = float(v_); ph.p[k_] = float(v_); print('set', k_, v_)
 G, RD, CP, KAP = 9.80665, 287.04, 1004.64, 0.2857
 land = w.land.get().astype(bool); lat = np.degrees(g.lat)
@@ -80,6 +82,14 @@ def forcing():
     dth += R_                                                   # (BOMEX's cooling is of thl, applied to theta)
     dq += Q_
     w.theta[...] = cp.where(SEL, w.theta + w.dt * dth, w.theta); w.q[...] = cp.where(SEL, cp.maximum(w.q + w.dt * dq, 0), w.q)
+    # sfx (#383): the model's own surface fluxes (last step's) brought to BOMEX's prescribed ones (w'thl' 8e-3 K m/s, w'qt' 5.2e-5 m/s at
+    # rho 1.16: 9.3 and 151 W/m2), the difference put into the bottom layer, so the column gets the LES's surface forcing
+    if SFX > 0 and ph.ch is not None:
+        rho0 = 1.16; tb = w.theta[-1] * ((pb_[-1] - hh[-1] * G / 2) / 1e5) ** KAP
+        Hm = ph.ch * CP * (SST - tb); Ht = rho0 * CP * 8e-3
+        Et = rho0 * 5.2e-5
+        w.q[-1] = cp.where(SEL, w.q[-1] + w.dt * (Et - ph.evap) / hh[-1], w.q[-1])
+        w.theta[-1] = cp.where(SEL, w.theta[-1] + w.dt * (Ht - Hm) / (CP * hh[-1] * ((pb_[-1] - hh[-1] * G / 2) / 1e5) ** KAP), w.theta[-1])
 # --- the per-process books (driftbud4's), one region
 ph.k['air_column'] = w.dg.kernel('air_column', 'air.cu', (f'-DNL={L}', '-DVAPDIAG', '-DHEATDIAG'))
 ph.dgo = cp.zeros((53 * L + 48, g.N))

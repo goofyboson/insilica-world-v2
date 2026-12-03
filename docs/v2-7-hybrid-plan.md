@@ -152,5 +152,12 @@ right:
 | **RCE** (RCEMIP, Wing et al. 2018, 2020) | deep convection in equilibrium (SST 295/300/305 K) | the RCEMIP CRM and GCM ensemble | rain, column water vapor, temperature and humidity profiles, cloud fraction, and their change with SST |
 | **APE** aquaplanet (Neale & Hoskins 2000; Blackburn et al. 2013) | the whole planet's circulation | the APE GCM ensemble | zonal-mean rain (ITCZ strength and shape), jets, Hadley cell, cloud radiative effect |
 
+**The reference model, run locally (#382):** MicroHH 2.0.2 (van Heerwaarden et al. 2017), an LES with CUDA. It ships
+these cases (`cases/bomex`, `rico`, `dycoms`, `rcemip`, `arm`).
+- **Where it is:** built in WSL Ubuntu 26.04 at `~/ref/microhh/build_gpu`, from Ubuntu's `nvidia-cuda-toolkit` 12.4,
+  with g++-13 as the host compiler and `config/wsl.cmake` (ubuntu_20lts.cmake with sm_89).
+- **Cost:** BOMEX on 64×64×64 for 24 h takes 4 min on the RTX 4070.
+- **Tools:** `tools/les_bomex.py` extracts its profiles, mass flux and tendencies, and runs inside WSL.
+
 These are reported first. Pass ranges (taken from each reference ensemble's spread) go to the owner for agreement
 before they become tests. BOMEX is in use since #368. The others follow once BOMEX's cloud layer holds.

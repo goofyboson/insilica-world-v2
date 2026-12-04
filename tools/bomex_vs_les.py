@@ -25,8 +25,9 @@ for f in args:
         print(f'  h{hr:2d} dth/dq ' + ''.join(f'{f"{a:+6.2f} K {b:+6.2f}":>20s}' for a, b in zip(dth, dq)))
     if 'ql_path' in E.files:                                       # (#394: liquid water path and the largest layer cover, hourly)
         hs = [hr for hr in (1, 2, 3, 4, 6, 12, 24) if hr < P.shape[0]]
-        print('  LWP g/m2 ours/LES   ' + '  '.join(f'h{hr} {(P[hr, 3] * P[hr, 5]).sum() * 1e3:.0f}/{E["ql_path"][np.argmin(abs(et - hr))] * 1e3:.0f}' for hr in hs))
-        print('  cover ours/LES      ' + '  '.join(f'h{hr} {P[hr, 4, :len(z) and P.shape[2]].max():.2f}/{E["ql_cover"][np.argmin(abs(et - hr))]:.2f}' for hr in hs))
+        lo = zm < ez[-1]                                            # (the layers inside the LES's domain only: the free troposphere's clouds aside)
+        print('  LWP g/m2 ours/LES   ' + '  '.join(f'h{hr} {(P[hr, 3] * P[hr, 5])[lo].sum() * 1e3:.0f}/{E["ql_path"][np.argmin(abs(et - hr))] * 1e3:.0f}' for hr in hs))
+        print('  cover ours/LES      ' + '  '.join(f'h{hr} {P[hr, 4][lo].max():.2f}/{E["ql_cover"][np.argmin(abs(et - hr))]:.2f}' for hr in hs))
     for a, b in [x for x in ((0, 1), (1, 6), (12, 24)) if x[1] < P.shape[0] + 1]:
         Bw = B[a:b].mean(0); dm = (Bw[ST.index('col 3-7 deep plume'), 2] + Bw[ST.index('col 7-8 shallow'), 2]) / dt
         M = np.cumsum(dm)                                          # (kg/m2/s through each layer's bottom)

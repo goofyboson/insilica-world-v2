@@ -1,4 +1,4 @@
-"""(#368; #370: also the deep plume's trace at hours 1, 2, 3, 6, 12, 24 to out_tr.npz) BOMEX (Siebesma et al. 2003, JAS 60, 1201) in the model's columns: earth10h's state (relaxed45.iw2) with the dynamics off; in the
+"""(#368; #388: case=rico runs RICO the same way; #370: also the deep plume's trace at hours 1, 2, 3, 6, 12, 24 to out_tr.npz) BOMEX (Siebesma et al. 2003, JAS 60, 1201) in the model's columns: earth10h's state (relaxed45.iw2) with the dynamics off; in the
 sea cells within 5-30 deg of the equator the layers below 700 hPa set to BOMEX's initial thl/qt (mass means over each layer, hydrostatic
 from 1015 hPa), the wind held at BOMEX's u(z), SST held at 300.4 K, the model's radiation off there and BOMEX's large-scale forcing
 applied every step: subsidence w(z) (upwind between layers), -2 K/day radiative cooling below 1500 m (to 0 at 2500 m), -1.2e-8 /s of
@@ -11,10 +11,12 @@ w = World.load(sys.argv[1]); g = w.grid; L = w.L; ph = w.physics; w.dynamics = F
 w.core.nu4dt = 0.0                                              # (no dynamics: no viscous smoothing in the exchange)
 HOURS = float(sys.argv[3])
 PTOP = 7e4                                                      # (ptop=Pa: the layers set to BOMEX, by their mean pressure)
+CASE = 'bomex'                                                  # (case=rico, #388: RICO's GCSS setup, vanZanten et al. 2011, as MicroHH's cases/rico)
 SFX = 0                                                         # (sfx=1, #383: BOMEX's prescribed surface fluxes, as the LES's)
 for kv in sys.argv[4:]:
     if kv.startswith('ptop='): PTOP = float(kv[5:]); continue
     if kv.startswith('sfx='): SFX = float(kv[4:]); continue
+    if kv.startswith('case='): CASE = kv[5:]; continue
     k_, v_ = kv.split('='); ph.par[PO_.index(k_)] = float(v_); ph.p[k_] = float(v_); print('set', k_, v_)
 G, RD, CP, KAP = 9.80665, 287.04, 1004.64, 0.2857
 land = w.land.get().astype(bool); lat = np.degrees(g.lat)
@@ -32,6 +34,20 @@ uz = lambda zz: np.where(zz <= 700, -8.75, -8.75 + 1.8e-3 * (zz - 700))
 wz = lambda zz: np.where(zz <= 1500, -0.65e-2 * zz / 1500, np.where(zz <= 2100, -0.65e-2 * (2100 - zz) / 600, 0.0))
 radz = lambda zz: np.where(zz <= 1500, -2.0, np.where(zz <= 2500, -2.0 * (2500 - zz) / 1000, 0.0)) / 86400
 qadz = lambda zz: np.where(zz <= 300, -1.2e-8, np.where(zz <= 500, -1.2e-8 * (500 - zz) / 200, 0.0))
+SST = 300.4
+if CASE == 'rico':                                              # (RICO: thl 297.9 K to 740 m then +5.86 K/km; qt 16 -> 13.8 -> 2.4 g/kg; w to -5 mm/s
+    thl = np.where(z < 740, 297.9, 297.9 + (317.0 - 297.9) / 3260 * (z - 740))       # at 2260 m; -2.5 K/day; qt advection -1 g/kg/day at the
+    qt = np.where(z < 740, 16.0 - 2.2 * z / 740, np.where(z < 3260, 13.8 - 11.4 * (z - 740) / 2520, np.maximum(2.4 - 0.6 * (z - 3260) / 740, 0.2))) / 1e3
+    p = np.empty_like(z); p[0] = 101540.0                       # surface to +0.3456 at 2980 m; SST 299.8 K; the wind's speed, |(-9.9 + 2e-3 z, -3.8)|)
+    for i in range(1, len(z)):
+        T = thl[i - 1] * (p[i - 1] / 1e5) ** KAP
+        p[i] = p[i - 1] * np.exp(-G * (z[i] - z[i - 1]) / (RD * T * (1 + 0.608 * qt[i - 1])))
+    uz = lambda zz: -np.hypot(-9.9 + 2.0e-3 * zz, 3.8)
+    wz = lambda zz: np.where(zz < 2260, -0.005 * zz / 2260, np.where(zz < 4000, -0.005, 0.0))   # (the forcing only in the LES's 4 km domain:
+    # above it every layer maps to the profiles' top, 1 m apart, and -5 mm/s of subsidence across the stratosphere's theta blew up)
+    radz = lambda zz: np.where(np.asarray(zz) < 4000, -2.5 / 86400, 0.0)
+    qadz = lambda zz: np.where(zz < 2980, (-1.0 + 1.3456 * zz / 2980) / 86400 / 1e3, np.where(zz < 4000, 4e-9, 0.0))
+    SST = 299.8
 zp = lambda pp: np.interp(-pp, -p, z)                               # (z of a pressure scaled to the 1015 hPa column)
 # --- the start: each layer below 700 hPa (by its mean pressure) gets BOMEX's mass mean over its pressure range
 h = w.h.get(); ps = h.sum(0) * G; pb = np.cumsum(h, 0) * G; pt = pb - h * G; pm = pt + h * G / 2
@@ -56,7 +72,6 @@ u0 = w.u.copy()
 for k in [k for k in KB if np.all(pm[k, sel] > 7e4)]:   # (the wind in the layers below 700 hPa)
     u0[k] = cp.asarray(float(uz(zp(float((pm[k] * A).sum() / A.sum()) * 101500.0 / float((ps * A).sum() / A.sum())))) * proj)
 w.u[...] = u0
-SST = 300.4
 def hold():
     w.u[...] = u0
     w.sea.T[0][...] = cp.where(SEL, SST, w.sea.T[0]); w.Ts[...] = cp.where(SEL, SST, w.Ts)

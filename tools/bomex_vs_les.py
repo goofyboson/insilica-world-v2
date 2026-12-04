@@ -1,4 +1,4 @@
-"""(#383) tools/bomex.py's npz against MicroHH's LES of the same case (cache/les/mhh_bomex24.npz from tools/les_bomex.py): each model layer's
+"""(#383) tools/bomex.py's npz against MicroHH's LES of the same case (cache/les/mhh_<case>24.npz from tools/les_case.py): each model layer's
 theta and vapor at hours 1, 3, 6, 12, 24 minus the LES's mean over that layer's height range, the plumes' mass flux through each layer's bottom
 against the LES's cloud mass flux (rho a w over cloudy points) there, and rain, by window. Args: npz [npz ...] (les=path to change the LES file)"""
 import sys, numpy as np
@@ -25,4 +25,6 @@ for f in args:
         Bw = B[a:b].mean(0); dm = (Bw[ST.index('col 3-7 deep plume'), 2] + Bw[ST.index('col 7-8 shallow'), 2]) / dt
         M = np.cumsum(dm)                                          # (kg/m2/s through each layer's bottom)
         Ml = les_win(E['Mql'], a, b, zb)
-        print(f'  M h{a}-{b} kg/m2/s ours/LES ' + ''.join(f'{f"{M[k]:.4f}/{Ml[k]:.4f}":>20s}' for k in ks) + f'   rain {F[a:b, 2].mean():.2f} mm/d (LES ~0)')
+        wl = (et > a) & (et <= b)
+        rl = f'{E["rr"][wl].mean() * 86400:.2f}' if 'rr' in E.files and wl.any() else '~0'
+        print(f'  M h{a}-{b} kg/m2/s ours/LES ' + ''.join(f'{f"{M[k]:.4f}/{Ml[k]:.4f}":>20s}' for k in ks) + f'   rain {F[a:b, 2].mean():.2f} mm/d (LES {rl})')

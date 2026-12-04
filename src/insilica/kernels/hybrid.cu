@@ -133,7 +133,7 @@ extern "C" __global__ void hyb_remap(int N, int L, int n, real top, const real* 
 // exchange coefficients c go to cx (L, N) for the winds' solve on the edges (hyb_mix_u).
 extern "C" __global__ void hyb_mix(int N, int L, int n, real grav, real cp, real kappa, real p0, real rd, real dt, real kmin,
                                    const real* h, real* theta, real* q, real* cw, const real* Ts, const real* ch, const real* cd,
-                                   const real* uabs, const real* evap, real* cx, real* hbl, const real* qrk, real sc, real ent, const real* cov) {
+                                   const real* uabs, const real* evap, real* cx, real* hbl, const real* qrk, real sc, real ent, const real* cov, real lcl) {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= N) return;
   const int k0 = L - n, bot = L - 1;
@@ -177,6 +177,21 @@ extern "C" __global__ void hyb_mix(int N, int L, int n, real grav, real cp, real
       rp = ri; zp = z[k];
     }
     hb = fmax(hb, z[bot]);
+  }
+  // lcl (#391): a cumulus-topped boundary layer's eddy diffusion stops at its cloud base, the surface layer's air's condensation level (EDMF:
+  // the dry eddies fill the subcloud mixed layer, the clouds' mass flux carries the cloud layer; Siebesma et al. 2007, the IFS's Koehler et
+  // al. 2011). Over BOMEX's near-neutral cloud layer the bulk Richardson number reached 0.25 only near the inversion, and the eddies moved
+  // 4-5 g/kg/day of the subcloud air's vapor into the 0.7-1.5 km layers, which the LES's clouds do (Siebesma et al. 2003). A layer reaching
+  // under lcl (m) above its condensation level is taken as a stratocumulus-topped one, mixed to its top as before
+  if (lcl > 0 && q) {
+    real pc = pe[L], zc = 0;
+    for (int s_ = 1; s_ <= 400; s_++) {
+      const real p_ = pe[L] - 250 * s_, T_ = th[bot] * pow(p_ / p0, kappa), Tc_ = T_ - (real)273.15;
+      const real es_ = (real)611.2 * exp((real)17.67 * Tc_ / (Tc_ + (real)243.5)), qs_ = (real)0.622 * es_ / (p_ - (real)0.378 * es_);
+      if (qb >= qs_ || p_ < pe[k0]) { pc = p_; break; }
+    }
+    zc = rd * th[bot] * pow((real)0.5 * (pc + pe[L]) / p0, kappa) / grav * log(pe[L] / pc);
+    if (hb > zc + lcl) hb = fmax(zc, z[bot]);
   }
   const real ws = B > 0 ? cbrt(B * hb) : (real)0;
   if (hbl) hbl[i] = hb;

@@ -12,11 +12,16 @@ w.core.nu4dt = 0.0                                              # (no dynamics: 
 HOURS = float(sys.argv[3])
 PTOP = 7e4                                                      # (ptop=Pa: the layers set to BOMEX, by their mean pressure)
 CASE = 'bomex'                                                  # (case=rico, #388: RICO's GCSS setup, vanZanten et al. 2011, as MicroHH's cases/rico)
+SAVESTEP = -1                                                   # (savestep=n with nandump: the world saved before step n)
+NANDUMP = ''                                                    # (nandump=path: on the first NaN, the cell's column before the step to path, then stop)
 SFX = 0                                                         # (sfx=1, #383: BOMEX's prescribed surface fluxes, as the LES's)
 for kv in sys.argv[4:]:
     if kv.startswith('ptop='): PTOP = float(kv[5:]); continue
     if kv.startswith('sfx='): SFX = float(kv[4:]); continue
+    if kv.startswith('nandump='): NANDUMP = kv[8:]; continue
+    if kv.startswith('savestep='): SAVESTEP = int(kv[9:]); continue
     if kv.startswith('case='): CASE = kv[5:]; continue
+    if kv.startswith('hyb_'): setattr(w.hyb, kv[4:].split('=')[0], float(kv.split('=')[1])); print('set hyb', kv); continue   # (#391: the zone's mixing, e.g. hyb_lcl=500)
     k_, v_ = kv.split('='); ph.par[PO_.index(k_)] = float(v_); ph.p[k_] = float(v_); print('set', k_, v_)
 G, RD, CP, KAP = 9.80665, 287.04, 1004.64, 0.2857
 land = w.land.get().astype(bool); lat = np.degrees(g.lat)
@@ -170,7 +175,14 @@ for s_ in range(nstep):
     cur['s'] = state(); forcing(); s1 = state(); book(0, cur['s'], s1); cur['s'] = s1
     TR['on'] = ((s_ // hr) + 1) in THR and s_ % hr == hr - 1
     if TR['on']: TR['hr'].append(s_ // hr + 1)
+    if NANDUMP: prev_ = [x.copy() for x in (w.theta, w.q, w.h, w.cw)]
+    if SAVESTEP == s_: w.save(NANDUMP[:-4] + '.iw2'); print('saved before step', s_, flush=True)
     w.step(1, graph=False)
+    if NANDUMP and not bool(cp.isfinite(w.theta).all()):
+        bi = int(cp.where(~cp.isfinite(w.theta).all(0))[0][0])
+        np.savez(NANDUMP, i=bi, step=s_, th=prev_[0][:, bi].get(), q=prev_[1][:, bi].get(), h=prev_[2][:, bi].get(), cw=prev_[3][:, bi].get(),
+                 th1=w.theta[:, bi].get(), q1=w.q[:, bi].get(), h1=w.h[:, bi].get(), dgo=ph.dgo[:, bi].get(), lat=lat[bi], insel=bool(sel[bi]))
+        print('NaN at step', s_, 'cell', bi, 'lat', lat[bi], 'in BOMEX set', bool(sel[bi]), flush=True); break
     book(12, cur['s'], state())
     if (s_ + 1) % hr == 0:
         prof.append(snapshot()); books.append(acc.get() / hr); acc[...] = 0

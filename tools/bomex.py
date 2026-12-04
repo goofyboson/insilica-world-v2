@@ -7,17 +7,22 @@ hourly profiles. Args: state out.npz hours [k=v ...]"""
 import sys, numpy as np, cupy as cp
 from insilica.world import World
 from insilica.atmosphere import PAR_ORDER as PO_
-w = World.load(sys.argv[1]); g = w.grid; L = w.L; ph = w.physics; w.dynamics = False
+w = World(n=4, preset=sys.argv[1][7:]) if sys.argv[1].startswith('preset:') else World.load(sys.argv[1]);   # (#394: preset:<name> builds a fresh world, e.g. earth10h9's finer zone)
+g = w.grid; L = w.L; ph = w.physics; w.dynamics = False
 w.core.nu4dt = 0.0                                              # (no dynamics: no viscous smoothing in the exchange)
 HOURS = float(sys.argv[3])
 PTOP = 7e4                                                      # (ptop=Pa: the layers set to BOMEX, by their mean pressure)
 CASE = 'bomex'                                                  # (case=rico, #388: RICO's GCSS setup, vanZanten et al. 2011, as MicroHH's cases/rico)
 SAVESTEP = -1                                                   # (savestep=n with nandump: the world saved before step n)
 NANDUMP = ''                                                    # (nandump=path: on the first NaN, the cell's column before the step to path, then stop)
+WSC = 1.0                                                       # (wscale=x: the subsidence times x, for diagnosis)
+SUBS = 'up'                                                     # (subs=mc, #394: subsidence as hyb_remap moves air, monotonized-central slabs; up: upwind between layer means)
 SFX = 0                                                         # (sfx=1, #383: BOMEX's prescribed surface fluxes, as the LES's)
 for kv in sys.argv[4:]:
     if kv.startswith('ptop='): PTOP = float(kv[5:]); continue
     if kv.startswith('sfx='): SFX = float(kv[4:]); continue
+    if kv.startswith('subs='): SUBS = kv[5:]; continue
+    if kv.startswith('wscale='): WSC = float(kv[7:]); continue
     if kv.startswith('nandump='): NANDUMP = kv[8:]; continue
     if kv.startswith('savestep='): SAVESTEP = int(kv[9:]); continue
     if kv.startswith('case='): CASE = kv[5:]; continue
@@ -53,6 +58,21 @@ if CASE == 'rico':                                              # (RICO: thl 297
     radz = lambda zz: np.where(np.asarray(zz) < 4000, -2.5 / 86400, 0.0)
     qadz = lambda zz: np.where(zz < 2980, (-1.0 + 1.3456 * zz / 2980) / 86400 / 1e3, np.where(zz < 4000, 4e-9, 0.0))
     SST = 299.8
+FX = {'bomex': (8e-3, 5.2e-5, 1.16), 'rico': (5.7e-3, 5.1e-5, 1.171), 'dycoms': (0.012438, 2.90625e-5, 1.22)}[CASE]   # (#394: sfx's w'thl', w'qt', rho: the LES's)
+GCSS = CASE == 'dycoms'
+if CASE == 'dycoms':                                            # (#394, DYCOMS-II RF01, Stevens et al. 2005, as MicroHH's cases/dycoms: a nocturnal
+    thl = np.where(z <= 840, 289.0, 297.5 + np.maximum(z - 840, 0) ** (1 / 3))     # stratocumulus under an 8.5 K, 7.5 g/kg inversion at 840 m;
+    qt = np.where(z <= 840, 9.0, 1.5) / 1e3                                        # w = -3.75e-6 z; the GCSS longwave forcing from the cloud water
+    p = np.empty_like(z); p[0] = 101780.0                                           # (F0 70, F1 22 W/m2, kappa 85 m2/kg, above zi rho_i cp D
+    for i in range(1, len(z)):                                                     # (0.25 (z-zi)^4/3 + zi (z-zi)^1/3), zi where qt = 8 g/kg);
+        T = thl[i - 1] * (p[i - 1] / 1e5) ** KAP                                   # surface fluxes 15 and ~90 W/m2 (sfx); SST 292.5 K; the
+        p[i] = p[i - 1] * np.exp(-G * (z[i] - z[i - 1]) / (RD * T * (1 + 0.608 * qt[i - 1])))   # wind's speed |(6, -4.25)|; all forcing
+    uz = lambda zz: -np.hypot(6.0, 4.25) + 0 * zz                                  # in the LES's 1.6 km only)
+    wz = lambda zz: np.where(zz < 1600, -3.75e-6 * zz, 0.0)
+    radz = lambda zz: 0.0 * zz
+    qadz = lambda zz: 0.0 * zz
+    SST = 292.5
+wz0 = wz; wz = lambda zz: WSC * wz0(zz)
 zp = lambda pp: np.interp(-pp, -p, z)                               # (z of a pressure scaled to the 1015 hPa column)
 # --- the start: each layer below 700 hPa (by its mean pressure) gets BOMEX's mass mean over its pressure range
 h = w.h.get(); ps = h.sum(0) * G; pb = np.cumsum(h, 0) * G; pt = pb - h * G; pm = pt + h * G / 2
@@ -96,18 +116,51 @@ def forcing():
     zn = zk.get()
     W_, R_, Q_ = ZP(wz(zn)), ZP(radz(zn)), ZP(qadz(zn))
     dth = cp.zeros_like(w.theta); dq = cp.zeros_like(w.q)
-    for k in range(1, L):                                       # (subsidence: w < 0, upwind from the layer above)
-        dz = cp.maximum(zk[k - 1] - zk[k], 1.0)
-        dth[k] = -W_[k] * (w.theta[k - 1] - w.theta[k]) / dz; dq[k] = -W_[k] * (w.q[k - 1] - w.q[k]) / dz
+    if SUBS == 'mc':                                            # (#394) the air crossing each interface down in a step is the slab at the bottom of
+        pe_ = cp.concatenate([cp.zeros((1, g.N)), pb_], 0)       # the layer above, its mean from that layer's monotonized-central limited linear
+        ze_ = cp.asarray(zp((pe_ * (101500.0 / ps_)).get().ravel()).reshape(L + 1, g.N))   # profile, as hyb_remap moves air (#351): upwind
+        Te_ = w.theta * ((pb_ - hh * G / 2) / 1e5) ** KAP          # between layer means carried DYCOMS's inversion-layer mean (293-295 K)
+        rho_i = pe_[1:-1] / (RD * 0.5 * (Te_[:-1] + Te_[1:]))     # into its 289 K mixed layer, ~2.8 K/day
+        m_ = cp.maximum(-ZP(wz(ze_[1:-1].get())), 0.0) * rho_i * w.dt   # (kg/m2 down through interface j, below layer j, a step)
+        for X, D in ((w.theta, dth), (w.q, dq)):
+            a_ = X[:-2] - X[1:-1]; b_ = X[1:-1] - X[2:]
+            c_ = 0.5 * (a_ + b_); mm = cp.minimum(cp.abs(c_), 2 * cp.minimum(cp.abs(a_), cp.abs(b_)))
+            sl = cp.concatenate([cp.zeros((1, g.N)), cp.where(a_ * b_ > 0, cp.sign(c_) * mm, 0.0), cp.zeros((1, g.N))], 0)   # (top minus bottom)
+            fj = cp.minimum(m_ / hh[:-1], 1.0)
+            xs = X[:-1] - sl[:-1] * (1 - fj) / 2                 # (the slab's mean leaving layer j through its bottom)
+            inn = cp.concatenate([cp.zeros((1, g.N)), m_ * (xs - X[1:])], 0)
+            # (advective form: layer k gains the slab from above minus its own outgoing slab, each relative to its mean)
+            outk = cp.concatenate([m_ * ((X[:-1] - sl[:-1] * (1 - fj) / 2) - X[:-1]), cp.zeros((1, g.N))], 0)
+            D += (inn - outk) / hh / w.dt
+    else:
+        for k in range(1, L):                                   # (subsidence: w < 0, upwind from the layer above)
+            dz = cp.maximum(zk[k - 1] - zk[k], 1.0)
+            dth[k] = -W_[k] * (w.theta[k - 1] - w.theta[k]) / dz; dq[k] = -W_[k] * (w.q[k - 1] - w.q[k]) / dz
     dth += R_                                                   # (BOMEX's cooling is of thl, applied to theta)
     dq += Q_
+    if GCSS:                                                    # (#394) the GCSS longwave: net upward flux at each interface from the cloud water
+        pe = cp.concatenate([cp.zeros((1, g.N)), pb_], 0)       # above and below it, kappa 85; the free troposphere's term above zi
+        ze = cp.asarray(zp((pe * (101500.0 / ps_)).get().ravel()).reshape(L + 1, g.N))
+        lw = w.cw * hh
+        above = cp.concatenate([cp.zeros((1, g.N)), cp.cumsum(lw, 0)], 0); below = above[-1] - above
+        qtk = w.q + w.cw                                        # (zi: qt = 8 g/kg between the layers' mid-heights, from below)
+        zi = cp.full(g.N, 0.0)
+        for k in range(L - 1, 0, -1):
+            hit = (qtk[k] >= 8e-3) & (qtk[k - 1] < 8e-3) & (zi == 0)
+            fz = (qtk[k] - 8e-3) / cp.maximum(qtk[k] - qtk[k - 1], 1e-12)
+            zi = cp.where(hit, zk[k] + fz * (zk[k - 1] - zk[k]), zi)
+        dz_ = cp.maximum(ze - zi[None, :], 0.0)
+        F = 70.0 * cp.exp(-85.0 * above) + 22.0 * cp.exp(-85.0 * below) + cp.where(ze > zi[None, :], 1.12 * CP * 3.75e-6 * (0.25 * dz_ ** (4 / 3) + zi[None, :] * dz_ ** (1 / 3)), 0.0)
+        Pk = ((pb_ - hh * G / 2) / 1e5) ** KAP
+        dth += cp.where(zk < 1600, -(F[:-1] - F[1:]) / (CP * hh * Pk), 0.0)
+        QG[...] = cp.where(zk < 1600, -(F[:-1] - F[1:]), 0.0)    # (W/m2, for the zone's top-down mixing, sc: as the model's radiation's qrk)
     w.theta[...] = cp.where(SEL, w.theta + w.dt * dth, w.theta); w.q[...] = cp.where(SEL, cp.maximum(w.q + w.dt * dq, 0), w.q)
     # sfx (#383): the model's own surface fluxes (last step's) brought to BOMEX's prescribed ones (w'thl' 8e-3 K m/s, w'qt' 5.2e-5 m/s at
     # rho 1.16: 9.3 and 151 W/m2), the difference put into the bottom layer, so the column gets the LES's surface forcing
     if SFX > 0 and ph.ch is not None:
-        rho0 = 1.16; tb = w.theta[-1] * ((pb_[-1] - hh[-1] * G / 2) / 1e5) ** KAP
-        Hm = ph.ch * CP * (SST - tb); Ht = rho0 * CP * 8e-3
-        Et = rho0 * 5.2e-5
+        rho0 = FX[2]; tb = w.theta[-1] * ((pb_[-1] - hh[-1] * G / 2) / 1e5) ** KAP
+        Hm = ph.ch * CP * (SST - tb); Ht = rho0 * CP * FX[0]
+        Et = rho0 * FX[1]
         w.q[-1] = cp.where(SEL, w.q[-1] + w.dt * (Et - ph.evap) / hh[-1], w.q[-1])
         w.theta[-1] = cp.where(SEL, w.theta[-1] + w.dt * (Ht - Hm) / (CP * hh[-1] * ((pb_[-1] - hh[-1] * G / 2) / 1e5) ** KAP), w.theta[-1])
 # --- the per-process books (driftbud4's), one region
@@ -159,6 +212,13 @@ def gx(*a, **kw):
     return r_
 w.core.exchange = gx
 pre_post(w.hyb, 'remap', 12, 10)
+QG = cp.zeros((L, g.N))
+if GCSS:                                                        # (#394: the GCSS cooling, not the model's radiation (off here), drives sc)
+    if ph.qrk is None: ph.qrk = cp.zeros((L, g.N))
+    fmx = w.hyb.mix
+    def gmx(*a, **kw):
+        ph.qrk[...] = cp.where(SEL, QG, ph.qrk); return fmx(*a, **kw)
+    w.hyb.mix = gmx
 pre_post(w.hyb, 'mix', 12, 11)
 # --- the run
 nstep = int(round(HOURS * 3600 / w.dt)); hr = int(round(3600 / w.dt))

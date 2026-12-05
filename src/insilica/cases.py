@@ -1047,9 +1047,14 @@ def earth10h(g):
 
 _H2_OFF = dict(bl_mix=0.0, bl_q=0.0, ml_clear=0.0, cu_cloud=0.0, cb_dp=0.0, cu_dth=0.0, cu_dp=0.0, cl_layers=1.0, bl_lcl=0.0,
                bl_reach=0.0, ml_moist=0.0, buoy_v=0.0, mu_bl=150.0)
+# (#401, owner 2026-12-04: 'Yes, adopt') the hybrid zone's convection settings from the BOMEX / RICO / APE benchmarks (#374, #376, #383, #384,
+# #390, #392): interfaces no colder than the air below them, the zone's cloud statistics' half-width 0.05 q_s, edges interpolated in
+# pressure (slivers under 2000 Pa skipped and kept inside their edges), the deep root's excess diluted at 2e-3 /m below cloud base, and the
+# zone's plume detraining as fast as it entrains
+_H3_ON = dict(stab_edge=1.0, zone_w=0.05, edge_lin=2000.0, root_dil=2e-3, det_zone=1.0)
 PRESETS['earth10h'] = dict(PRESETS['earth10w'], build=earth10h, stress=[0.0] * (len(H2_STARS) + 1 + HYB_N),
                            air=dict(PRESETS['earth10w']['air'], hybrid=dict(HYBRID, mix=1, sc=0.0, ent=0.0),   # (#354: sc, Lock's top-down mixing, and ent, its entrainment: options, off)
-                                    physics=dict(PRESETS['earth10w']['air']['physics'], theta_stars=list(H2_STARS) + [305.0] * HYB_N, **_H2_OFF)))
+                                    physics=dict(PRESETS['earth10w']['air']['physics'], theta_stars=list(H2_STARS) + [305.0] * HYB_N, **_H2_OFF, **_H3_ON)))
 
 
 def earth10h_n(g, n, frac):

@@ -133,7 +133,7 @@ extern "C" __global__ void hyb_remap(int N, int L, int n, real top, const real* 
 // exchange coefficients c go to cx (L, N) for the winds' solve on the edges (hyb_mix_u).
 extern "C" __global__ void hyb_mix(int N, int L, int n, real grav, real cp, real kappa, real p0, real rd, real dt, real kmin,
                                    const real* h, real* theta, real* q, real* cw, const real* Ts, const real* ch, const real* cd,
-                                   const real* uabs, const real* evap, real* cx, real* hbl, const real* qrk, real sc, real ent, const real* cov, real lcl) {
+                                   const real* uabs, const real* evap, real* cx, real* hbl, const real* qrk, real sc, real ent, const real* cov, real lcl, real inv) {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= N) return;
   const int k0 = L - n, bot = L - 1;
@@ -241,6 +241,27 @@ extern "C" __global__ void hyb_mix(int N, int L, int n, real grav, real cp, real
     const real rho = pe[kt] / (rd * (real)0.5 * (th[kt - 1] * pib[kt - 1] + th[kt] * pib[kt]) / cp);
     if (kt - 1 >= k0) c[kt - 1] += rho * fmin(we, (real)0.05);
   }
+  // inv (#405): an inversion inside a zone layer, reconstructed (Grenier & Bretherton 2001): the lowest zone layer ki at least 1 K warmer than
+  // the one below holds boundary-layer air (the layer below's) under free air (the layer above's vapor; its theta what makes up the mean), the
+  // boundary layer's share phi from the vapor, so the inversion sits at zi = its bottom + phi of its depth. The eddies do not mix across it:
+  // the boundary layer takes in free air at Lock et al. (2000)'s rate w_e = inv (w*^3 + V_sc^3) / (zi g dtheta_v / theta_v) with that jump,
+  // its heat and vapor moved from ki into the layer below. Mixed between layer means, DYCOMS-II's deck exchanged with a layer that was
+  // half its own air (4.4-4.8 g/kg) and its water grew 6-fold where the LES's entrainment of 7.5 g/kg drier air held it (#394)
+  int ki = -1; real phi_ = 0, thf_ = 0, qf_ = 0, zi_ = 0;
+  if (inv > 0 && q) {
+    for (int k = bot - 1; k > k0; k--) {
+      if (th[k] - th[k + 1] > 1 && th[k - 1] >= th[k]) { ki = k; break; }
+    }
+    if (ki > 0) {
+      const real qb = q[(size_t)(ki + 1) * N + i], qk = q[(size_t)ki * N + i];
+      qf_ = q[(size_t)(ki - 1) * N + i];
+      phi_ = qb - qf_ > (real)1e-4 ? fmin((real)0.95, fmax((real)0, (qk - qf_) / (qb - qf_))) : (real)0;
+      thf_ = (th[ki] - phi_ * th[ki + 1]) / (1 - phi_);
+      zi_ = zi[ki + 1] + phi_ * (zi[ki] - zi[ki + 1]);
+      if (!(thf_ > th[ki + 1] + (real)0.5) || !(phi_ > 0)) ki = -1;
+      else c[ki] = 0;                                           // (no eddy mixing across the inversion)
+    }
+  }
   for (int k = 0; k < L; k++) cx[(size_t)k * N + i] = c[k];
   // implicit diffusion over the zone: (mu_k + dt (c_k + c_k-1)) x_k' - dt c_k x_k+1' - dt c_k-1 x_k-1' = mu_k x_k
   real E0 = 0;
@@ -258,6 +279,24 @@ extern "C" __global__ void hyb_mix(int N, int L, int n, real grav, real cp, real
     xn[bot] = d[bot] / bb[bot];
     for (int k = bot - 1; k >= k0; k--) xn[k] = (d[k] - cc[k] * xn[k + 1]) / bb[k];
     for (int k = k0; k <= bot; k++) { X[(size_t)k * N + i] = f == 0 ? xn[k] : fmax((real)0, xn[k]); if (f == 0) th[k] = xn[k]; }
+  }
+  if (ki > 0) {
+    const real qb = q[(size_t)(ki + 1) * N + i], tb = th[ki + 1];
+    const real tvb = tb * (1 + (real)0.61 * qb), tvf = thf_ * (1 + (real)0.61 * qf_);
+    const real db = grav * fmax((real)0.5, tvf - tvb) / tvb;
+    real v3 = B > 0 ? B * zi_ : (real)0;                       // (w*^3 over the boundary layer up to zi)
+    if (qrk) {                                                 // (V_sc^3 from the boundary layer's top layer's radiative cooling)
+      const real dF = fmax((real)0, -qrk[(size_t)(ki + 1) * N + i]);
+      const real rt = pe[ki + 2] / (rd * tb * pib[ki + 1] / cp);
+      v3 += grav / tb * dF / (rt * cp) * zi_;
+    }
+    const real we = fmin((real)0.02, inv * v3 / (fmax(zi_, (real)50) * db));
+    const real rho = pe[ki + 1] / (rd * th[ki] * pib[ki] / cp);
+    const real me = fmin(rho * we * dt, (1 - phi_) * mu[ki]);
+    const real dT = me * (thf_ - tb), dQ = me * (qf_ - qb);
+    th[ki + 1] += dT / mu[ki + 1]; th[ki] -= dT / mu[ki];
+    theta[(size_t)(ki + 1) * N + i] = th[ki + 1]; theta[(size_t)ki * N + i] = th[ki];
+    q[(size_t)(ki + 1) * N + i] = fmax((real)0, qb + dQ / mu[ki + 1]); q[(size_t)ki * N + i] = fmax((real)0, q[(size_t)ki * N + i] - dQ / mu[ki]);
   }
   real E1 = 0, W = 0;
   for (int k = 0; k < L; k++) { E1 += mu[k] * pib[k] * th[k]; if (k >= k0) W += mu[k] * pib[k]; }

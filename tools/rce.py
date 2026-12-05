@@ -11,20 +11,23 @@ from insilica.cases import PRESETS
 from insilica.world import World
 
 PRESETS['rce_h'] = dict(PRESETS['ape_h'], air=dict(PRESETS['ape_h']['air'], mean_sun=True))
+PRESETS['rce_10'] = dict(PRESETS['ape_10'], air=dict(PRESETS['ape_10']['air'], mean_sun=True))   # (#406: earth10's physics)
 
 if __name__ == '__main__':
     out, SPIN, AVG = sys.argv[1], float(sys.argv[2]), float(sys.argv[3])
+    PRE = 'rce_h'
     SST, WIND, phys = 300.0, 0.0, dict(tilt=0.0, ecc=0.0, oro=0.0)
     for kv in sys.argv[4:]:
         k_, v_ = kv.split('=')
         if k_ == 'sst': SST = float(v_)
+        elif k_ == 'preset': PRE = v_
         elif k_ == 'wind': WIND = float(v_)
         else: phys[k_] = float(v_)
-    w = World(4, 'rce_h', params=dict(physics=phys)); g = w.grid; ph = w.physics; L = w.L; G = 9.80665
+    w = World(4, PRE, params=dict(physics=phys)); g = w.grid; ph = w.physics; L = w.L; G = 9.80665
     w.dynamics = False; w.core.nu4dt = 0.0                     # (as tools/bomex.py: no dynamics, no viscous smoothing in the exchange)
     print('RCE: L', L, 'dt', w.dt, 'SST', SST, 'physics', phys, flush=True)
     xm = g.xm; east = np.stack([-xm[:, 1], xm[:, 0], np.zeros(len(xm))], 1); east /= np.linalg.norm(east, axis=1)[:, None]
-    u0 = w.u.copy(); u0[L - w.hyb.n:] = cp.asarray(WIND * (east * g.ne).sum(1))[None, :]   # (an easterly-free westerly of WIND in the zone)
+    u0 = w.u.copy(); u0[(L - w.hyb.n) if w.hyb is not None else L - 1:] = cp.asarray(WIND * (east * g.ne).sum(1))[None, :]   # (an easterly-free westerly of WIND in the zone)
     eq = np.abs(np.degrees(g.lat)) < 5; A = g.areaCell * eq; A = A / A.sum(); WA = cp.asarray(A)
     day = int(round(86400 / w.dt)); n = 0
     acc = dict(rain=0.0, conv=0.0, evap=0.0, pw=0.0, olr=0.0, sw=0.0); prof = np.zeros((4, L))

@@ -1,6 +1,7 @@
 """LONGWAVE (V2-6a, SPEC #109, #110): the model's k-table longwave, as an independent NumPy evaluation of its method,
 against line-by-line fluxes (tools/lbl.py, saved in tests/data/lbl: four fitted and three unfitted AFGL columns), and the
 GPU kernels against that evaluation on a world's own sub-columns, clouds included."""
+import os
 from pathlib import Path
 
 import cupy as cp
@@ -183,13 +184,14 @@ def test_longwave(record):
     assert ok
 
 
+EARTH_PRESET = os.environ.get('INSILICA_EARTH', 'earth10')   # (#406: the Earth tests on another preset, e.g. earth10h, the hybrid; earth10 by default)
 EARTH_SPIN_YEARS = 3                             # coupled years before the asynchronous cycles (#117)
 EARTH_CYCLES = (5, 20)                           # (1 coupled year + 20 ocean-only years) × 5, then a coupled year: the thermocline at equilibrium (#107, #117)
 
 
 def _earth_equilibrium():
     from insilica import spinup
-    w = World(4, 'earth10')                    # (#310: earth10, earth9 with a cloud-base layer above the mixed layer, #308-#309; #260: earth9, earth8's cloud layer split at 295 K, cl_layers 3; #264: bl_width 0.1; #248: earth8, the 305-330 K layer split at 315 K, with the flux-consistent wind #247; #254: and force #253; #257: cl_layers 2) the seven-layer earth: its boundary layer a layer of its own (#125), its stratosphere two (#129), a cumulus layer (#142), the free troposphere split at 330 K (#153)
+    w = World(4, EARTH_PRESET)                 # (#310: earth10, earth9 with a cloud-base layer above the mixed layer, #308-#309; #260: earth9, earth8's cloud layer split at 295 K, cl_layers 3; #264: bl_width 0.1; #248: earth8, the 305-330 K layer split at 315 K, with the flux-consistent wind #247; #254: and force #253; #257: cl_layers 2) the seven-layer earth: its boundary layer a layer of its own (#125), its stratosphere two (#129), a cumulus layer (#142), the free troposphere split at 330 K (#153)
     year = int(round(365 * 86400 / w.dt))
     w.step(EARTH_SPIN_YEARS * year)
     spinup.spin_up(w, *EARTH_CYCLES)
@@ -228,7 +230,7 @@ def _winds(w, usum, hsum, S):
 def test_earth_budget(record):
     """EARTH earth10's global energy budget with the k-tables, all-sky and clear-sky, against measured (V2-6a, SPEC #109, #112; earth4 since #125, earth5 since #129, earth6 since #142, earth7 since #153, earth8 since #248, earth9 since #260, earth10 since #310)"""
     from insilica import runcache
-    w = runcache.spun_up(f'earth10-n4-eq{EARTH_SPIN_YEARS}x{EARTH_CYCLES[0]}x{EARTH_CYCLES[1]}', _earth_equilibrium, 0)[0]
+    w = runcache.spun_up(f'{EARTH_PRESET}-n4-eq{EARTH_SPIN_YEARS}x{EARTH_CYCLES[0]}x{EARTH_CYCLES[1]}', _earth_equilibrium, 0)[0]
     L, RW = w.L, w.L + 1
     a = cp.asarray(w.grid.areaCell / w.grid.areaCell.sum())
     acc = {k: cp.zeros(()) for k in EARTH_BUDGET}
@@ -251,7 +253,7 @@ def test_earth_budget(record):
     err = {k: m[k] / EARTH_BUDGET[k] - 1 for k in m}
     names = dict(sun='absorbed sunlight', olr='OLR', olrc='clear-sky OLR', lwdn='surface longwave down', sws='surface sunlight')
     ok = all(abs(e) <= 0.05 for e in err.values())
-    record('EARTH', f'earth10, n = 4, at equilibrium ({EARTH_SPIN_YEARS} coupled years, {EARTH_CYCLES[0]} × (1 coupled + {EARTH_CYCLES[1]} ocean-only), 1 coupled; the next year): ' + '; '.join(f'{names[k]} {m[k]:.1f} against {EARTH_BUDGET[k]:.0f} ({err[k] * 100:+.1f}%)' for k in m)
+    record('EARTH', f'{EARTH_PRESET}, n = 4, at equilibrium ({EARTH_SPIN_YEARS} coupled years, {EARTH_CYCLES[0]} × (1 coupled + {EARTH_CYCLES[1]} ocean-only), 1 coupled; the next year): ' + '; '.join(f'{names[k]} {m[k]:.1f} against {EARTH_BUDGET[k]:.0f} ({err[k] * 100:+.1f}%)' for k in m)
            + f'; net {m["sun"] - m["olr"]:+.1f}',
            'each within 5%', ok)
 

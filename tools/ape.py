@@ -13,8 +13,8 @@ def sst_control(lat):
     s = np.sin(1.5 * lat) ** 2
     return np.where(np.abs(lat) < np.pi / 3, 27.0 * (1 - s), 0.0) + 273.15
 
-def ape_build(g):
-    h, b, u, x = cases.earth10h(g)
+def ape_build(g, base='earth10h'):
+    h, b, u, x = getattr(cases, base)(g)
     land = np.asarray(cases.earth_land(g)[0], dtype=bool)
     latd = np.degrees(g.lat); band = np.clip(((latd + 90) // 5).astype(int), 0, 35)
     H, T, Q = h.copy(), x['theta'].copy(), x['q'].copy()
@@ -30,6 +30,8 @@ def ape_build(g):
 
 PRESETS['ape_h'] = dict(PRESETS['earth10h'], build=ape_build, land=None, ocean=None, tides=False, rough=None, sso=None, cover=None,
                         nbot=None, shelf=0.0)
+PRESETS['ape_10'] = dict(PRESETS['earth10'], build=lambda g: ape_build(g, 'earth10'), land=None, ocean=None, tides=False, rough=None, sso=None,
+                         cover=None, nbot=None, shelf=0.0)   # (#406: earth10's theta-layer physics, for comparison)
 
 if __name__ == '__main__':
     out, SPIN, AVG = sys.argv[1], float(sys.argv[2]), float(sys.argv[3])

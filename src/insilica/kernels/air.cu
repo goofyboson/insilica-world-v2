@@ -2341,7 +2341,8 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
                 const real thk_ = (mu[k] * th[k] + m_ * Tq_[k]) / (mu[k] + m_);
                 move_mass(L, P, mu, th, q, pib, kd, k, m_, th[kd], Tq_[k], qa_, qa_ + dw / m_, cl);
                 th[k] = thk_;
-                th[kd] += (Ec0_ - column_energy(L, mu, pib, th, q, P)) / (mu[kd] * pib[kd]);
+                { real mp_ = 0; for (int j = kd; j <= k; j++) mp_ += mu[j] * pib[j];   // (#408: spread by mass over kd..k; in kd alone a 1-2 hPa top layer went 125 K to NaN)
+                  const real dth_ = (Ec0_ - column_energy(L, mu, pib, th, q, P)) / mp_; for (int j = kd; j <= k; j++) th[j] += dth_; }
                 if (cl) cl[k] += m_ * lr / mu[k];
                 for (int j = kd; j < k; j++) wxo[j] -= m_;
                 shed_ += m_ * lr;
@@ -2377,7 +2378,8 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
                 const real thk_ = (mu[k] * th[k] + m_ * Fs_[LMAX + k]) / (mu[k] + m_);
                 move_mass(L, P, mu, th, q, pib, kd, k, m_, th[kd], Fs_[LMAX + k], qa_, qa_ + dw / m_, cl);
                 th[k] = thk_;
-                th[kd] += (Ec0_ - column_energy(L, mu, pib, th, q, P)) / (mu[kd] * pib[kd]);
+                { real mp_ = 0; for (int j = kd; j <= k; j++) mp_ += mu[j] * pib[j];   // (#408: spread by mass over kd..k; in kd alone a 1-2 hPa top layer went 125 K to NaN)
+                  const real dth_ = (Ec0_ - column_energy(L, mu, pib, th, q, P)) / mp_; for (int j = kd; j <= k; j++) th[j] += dth_; }
                 if (cl) cl[k] += m_ * lr / mu[k];            // (its retained condensate as the layer's cloud: cloud_adjust evaporates it)
                 for (int j = kd; j < k; j++) wxo[j] -= m_;
                 shed_ += m_ * lr;

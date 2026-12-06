@@ -668,7 +668,7 @@ __device__ void plume_ascent(int bot, const real* mu, const real* th, real th0, 
   real bmin_ = (real)1e30, Fc_ = 1, Fx_ = 1;   // (Fx_: sort_mix's surviving share, #381)
   bool cb_ = false, srt_ = false;
   if (Tq) for (int m = 0; m <= bot; m++) { Tq[m] = 0; Tq[LMAX + m] = 0; }   // (lat_pl, #393: its theta and vapor at each layer's top)
-  if (Fs) for (int m = 0; m <= bot; m++) { Fs[m] = 1; Fs[LMAX + m] = 0; Fs[2 * LMAX + m] = 0; }   // (#380: and its theta, vapor at each top)
+  if (Fs) for (int m = 0; m <= bot; m++) { Fs[m] = 1; Fs[LMAX + m] = 0; Fs[2 * LMAX + m] = 0; Fs[3 * LMAX + m] = 0; }   // (#380: and its theta, vapor at each top; #410: its carried condensate)
   auto sortb = [&](real B_, real p_, bool if_) { if (!cb_) { const real T_ = tp * FPOW(p_ / P.p0, P.kappa); cb_ = T_ > 160 && qp >= (real)0.999 * (real)qsat_a((fast)T_, (fast)p_, P.ice_air); } if (!cb_) return B_ > 0; if (if_) srt_ = true; if (!srt_) return true; { bmin_ = fmin(bmin_, B_); Fc_ = Fx_ * (real)0.5 * erfc(-bmin_ / (P.sort_b * (real)1.41421356237)); } return Fc_ > (real)0.01; };
   // c0_pl (#399): the condensate it carries, lc_ per kg of plume, rains on the way as the IFS's updraft's: dl/dz = -c0 / w l (1 - exp(-(l /
   // l_crit)^2)), l_crit 0.5 g/kg, w 1.5 m/s (Bechtold et al. 2014; the IFS divides by 0.75 w_u); rp_ the rain per kg leaving the bottom layer.
@@ -877,7 +877,7 @@ __device__ void plume_ascent(int bot, const real* mu, const real* th, real th0, 
     pt -= P.grav * mu[k];
     lift(pt);
     if (Tq) { Tq[k] = tp; Tq[LMAX + k] = qp; }
-    if (Fs) { if (!sortb(tp * (vf(qp) - ld()) - b * vf(qe_(k - 1)), pt, true)) break; Fs[k] = Fc_; Fs[LMAX + k] = tp; Fs[2 * LMAX + k] = qp; continue; }
+    if (Fs) { if (!sortb(tp * (vf(qp) - ld()) - b * vf(qe_(k - 1)), pt, true)) break; Fs[k] = Fc_; Fs[LMAX + k] = tp; Fs[2 * LMAX + k] = qp; Fs[3 * LMAX + k] = lc_; continue; }
     if (!(P.pw0 > 0 && w2 >= 0) && !(tp * (vf(qp) - ld()) > b * vf(qe_(k - 1)))) break;   // not through the interface above (#356: with pw0, its w^2 decides)
   }
   if (lt) {                                     // what freezes between 0 and -40 C (to where it stops, if sooner), that band's depth in pressure, the energy
@@ -2109,7 +2109,7 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
       // LES's cores through the inversion and counted as deep, and the first hour's closure carried 0.042 kg/m2/s through 2 km (LES <0.005)
       else if (P.ent_zone > 0) P.ent_m = P.ent_zone;
       real qx[LMAX], xs = 0;
-      real lt[4], Gl[LMAX], Dl_[LMAX], Fs_[3 * LMAX], Tq_[2 * LMAX], rpo_ = 0;
+      real lt[4], Gl[LMAX], Dl_[LMAX], Fs_[4 * LMAX], Tq_[2 * LMAX], rpo_ = 0;
 #ifdef VAPDIAG
       real ptd_ = 0, tpo_[3 * LMAX];
       for (int k = 0; k < 3 * LMAX; k++) tpo_[k] = 0;
@@ -2380,9 +2380,19 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
                 th[k] = thk_;
                 { real mp_ = 0; for (int j = kd; j <= k; j++) mp_ += mu[j] * pib[j];   // (#408: spread by mass over kd..k; in kd alone a 1-2 hPa top layer went 125 K to NaN)
                   const real dth_ = (Ec0_ - column_energy(L, mu, pib, th, q, P)) / mp_; for (int j = kd; j <= k; j++) th[j] += dth_; }
+                if (P.shed_pl > 1 && P.c0_pl > 0) {
+                  // shed_pl 2 (#410): its condensate is what the plume carried at its layer's top (c0_pl's lc_), not the top's retained
+                  // condensate (det, lr per kg): with c0_pl the plume rains on the way up, and shed at every layer with the top's ~1 g/kg
+                  // the deep tropics' 860-810 hPa layers held 0.22-0.30 g/kg of liquid at cover 0.32-0.36 (#409). It never rose past its
+                  // layer, so it comes from what the top detrains, and past that from the rain (the conversion above it counted it)
+                  const real wl = m_ * Fs_[3 * LMAX + k], take = fmin(wl, fmax((real)0, mc * det - shed_)), fr_ = fmin(wl - take, fmax((real)0, Rc));
+                  R -= fr_; Rc -= fr_; shed_ += take;
+                  if (cl) cl[k] += (take + fr_) / mu[k];
+                } else {
                 if (cl) cl[k] += m_ * lr / mu[k];            // (its retained condensate as the layer's cloud: cloud_adjust evaporates it)
-                for (int j = kd; j < k; j++) wxo[j] -= m_;
                 shed_ += m_ * lr;
+                }
+                for (int j = kd; j < k; j++) wxo[j] -= m_;
                 cloud_adjust(k, mu, th, q, cl, pib, dt, P);
                 continue;
               } else

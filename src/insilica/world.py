@@ -185,6 +185,7 @@ class World:
                 self.hyb.sc_cloud = int(hyb.get('sc_cloud', 0))   # (#355) sc driven by the cloud top's in-cloud cooling
                 self.hyb.inv = float(hyb.get('inv', 0.0))         # (#405) entrainment through the reconstructed inversion
                 self.hyb.lcl = float(hyb.get('lcl', 0.0))         # (#391) a cumulus-topped layer's eddies stop at its cloud base
+                self.hyb.rinv = int(hyb.get('rinv', 0))           # (#409) the remap's slabs from the reconstructed inversion
                 if self.hyb.mixing and self.hyb.sc > 0:
                     self.physics.qrk = cp.zeros((self.L, self.grid.N))
                 tau = float(hyb.get('tau', 0.0))                    # (#351) the zone's top back to its share over tau (0: every step)

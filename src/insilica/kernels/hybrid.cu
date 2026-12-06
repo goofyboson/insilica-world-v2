@@ -32,7 +32,8 @@ __device__ __forceinline__ void hyb_exner(int L, const real* mu, real grav, real
 }
 
 extern "C" __global__ void hyb_remap(int N, int L, int n, real top, const real* frac, real floor_, real grav, real cp, real kappa,
-                                     real p0, const real* h, real* theta, real* q, real* cw, real* wx, int efix, real relax, const real* stars, int plm) {
+                                     real p0, const real* h, real* theta, real* q, real* cw, real* wx, int efix, real relax, const real* stars, int plm,
+                                     int rinv) {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= N) return;
   real mu[LMAX], F[LMAX], hn[LMAX], th[LMAX], X[LMAX], Xq[LMAX], Xw[LMAX], pib[LMAX];
@@ -86,11 +87,42 @@ extern "C" __global__ void hyb_remap(int N, int L, int n, real top, const real* 
     Xq[k] = mu[k] * qv[k];
     Xw[k] = mu[k] * wv[k];
   }
+  // rinv (#409): an inversion inside a zone layer reconstructed as in hyb_mix's inv (#405; Grenier & Bretherton 2001): the lowest zone
+  // layer ri at least 1 K warmer than the one below (and no warmer than the one above) holds boundary-layer air (the layer below's theta,
+  // vapor and water) under free air (the layer above's vapor; its theta and water what make up the means), the boundary layer's share
+  // phi from the vapor. A slab leaving ri through its bottom is its boundary-layer part first, through its top its free part first:
+  // the sinking that restores the shares moves the inversion down through ri instead of carrying ri's mean (half free air) into the
+  // cloud layer below. Mixed between the layer means, the decks' top layers were dried ~6 g/kg/day and warmed ~5 K/day (#409)
+  int ri = -1; real rphi = 0, rbt = 0, rbq = 0, rbw = 0, rft = 0, rfq = 0, rfw = 0;
+  if (rinv && q) {
+    for (int k = L - 2; k > k0; k--)
+      if (th[k] - th[k + 1] > 1 && th[k - 1] >= th[k]) { ri = k; break; }
+    if (ri > 0) {
+      const real qb = q[(size_t)(ri + 1) * N + i], qk = q[(size_t)ri * N + i], qf = q[(size_t)(ri - 1) * N + i];
+      rphi = qb - qf > (real)1e-4 ? fmin((real)0.95, fmax((real)0, (qk - qf) / (qb - qf))) : (real)0;
+      rbt = th[ri + 1]; rbq = qb; rft = (th[ri] - rphi * rbt) / (1 - rphi); rfq = (qk - rphi * qb) / (1 - rphi);
+      const real wk = cw ? cw[(size_t)ri * N + i] : (real)0;
+      rbw = rphi > 0 ? fmin(cw ? cw[(size_t)(ri + 1) * N + i] : (real)0, wk / rphi) : (real)0; rfw = fmax((real)0, (wk - rphi * rbw) / (1 - rphi));
+      if (!(rft > rbt + (real)0.5) || !(rphi > 0)) ri = -1;
+    }
+  }
   for (int j = 0; j + 1 < L; j++) {
     const real v = F[j];
     if (v == 0) continue;
     const int d = v > 0 ? j + 1 : j;
     const bool set = ct[j] >= 0;
+    if (ri > 0 && d == ri && !set) {                            // (rinv) the slab from the reconstructed layer: its near part first
+      const real m = fabs(v), mb = rphi * mu[ri], mf = mu[ri] - mb;
+      const bool down = v < 0;                                  // (down: through ri's bottom, its boundary-layer part first)
+      const real m1 = fmin(m, down ? mb : mf), m2 = m - m1;
+      const real xt = (m1 * (down ? rbt : rft) + m2 * (down ? rft : rbt)) / m, xq = (m1 * (down ? rbq : rfq) + m2 * (down ? rfq : rbq)) / m,
+                 xw = (m1 * (down ? rbw : rfw) + m2 * (down ? rfw : rbw)) / m;
+      hn[j] += v; hn[j + 1] -= v;
+      X[j] += v * xt; X[j + 1] -= v * xt;
+      Xq[j] += v * xq; Xq[j + 1] -= v * xq;
+      Xw[j] += v * xw; Xw[j + 1] -= v * xw;
+      continue;
+    }
     // (#351, plm) the slab the donor gives is the part of it next to the interface: its mean on the donor's limited linear profile (up:
     // the donor's top part, down: its bottom part), not the donor's mean: upwind's back-and-forth each step had mixed the layers
     const real f = fmin((real)1, fabs(v) / fmax(mu[d], (real)1e-30)), sg = (v > 0 ? (real)0.5 : (real)-0.5) * (1 - f);

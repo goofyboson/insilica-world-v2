@@ -25,6 +25,7 @@ class Hybrid:
         self.inv = 0.0                                # (#405) entrainment through an inversion reconstructed inside its layer: Lock's A (0: off)
         self.lcl = 0.0                                # (#391) a cumulus-topped layer's eddies stop at cloud base: the depth above it that counts as cumulus-topped (m; 0: off)
         self.relax = 1.0                              # (the share of the way back to the shares each step; 1: all)
+        self.rinv = 0                                 # (#409) the remap's slabs from an inversion reconstructed inside its layer (0: off)
 
     def mix(self, w):
         """(H2, #353) The boundary layer's eddy diffusion through the zone (hyb_mix, hyb_mix_u): theta, vapor, cloud water and the winds,
@@ -51,7 +52,8 @@ class Hybrid:
         g, i32, R = self.dg, np.int32, self.dg.dtype.type
         self.k(*grid_dims(g.N), (i32(g.N), i32(self.L), i32(self.n), R(self.top), self.frac, R(self.floor), R(self.grav), R(self.cp),
                                  R(self.kappa), R(P0), h, theta, q if q is not None else NULL, cw if cw is not None else NULL,
-                                 self.wx, i32(self.efix), R(self.relax), self.stars if self.stars is not None else NULL, i32(self.plm)))
+                                 self.wx, i32(self.efix), R(self.relax), self.stars if self.stars is not None else NULL, i32(self.plm),
+                                 i32(self.rinv)))
 
 
 def split(h, theta, n, top, frac, q=None, u=None, eI=None):

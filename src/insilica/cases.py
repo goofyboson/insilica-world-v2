@@ -1052,9 +1052,14 @@ _H2_OFF = dict(bl_mix=0.0, bl_q=0.0, ml_clear=0.0, cu_cloud=0.0, cb_dp=0.0, cu_d
 # pressure (slivers under 2000 Pa skipped and kept inside their edges), the deep root's excess diluted at 2e-3 /m below cloud base, and the
 # zone's plume detraining as fast as it entrains
 _H3_ON = dict(stab_edge=1.0, zone_w=0.05, edge_lin=2000.0, root_dil=2e-3, det_zone=1.0)
+# (#413, owner 2026-12-07: 'Adopt D') #412's set D: #401's settings off again (on the coupled Earth they warm it to ~298 K and go NaN),
+# ice crystals of 60 um for sunlight with longwave scattering and ice cover (#411), cloud-edge erosion 1e-4 /s in the free troposphere
+# only (#411), in-plume rain c0_pl 1.4e-3 with its cold-cloud boost c0_bf 0.5 (#409, #411); equilibrium 292.0 K, WINDS pass, SST +2.78 K
+_H4_D = dict(stab_edge=0.0, zone_w=0.0, edge_lin=0.0, root_dil=0.0, det_zone=0.0, re_sun=60.0, lw_sun=1.0, ice_cov=1.0, ero_k=1e-4,
+             ero_ft=1.0, c0_pl=1.4e-3, c0_bf=0.5)
 PRESETS['earth10h'] = dict(PRESETS['earth10w'], build=earth10h, stress=[0.0] * (len(H2_STARS) + 1 + HYB_N),
                            air=dict(PRESETS['earth10w']['air'], hybrid=dict(HYBRID, mix=1, sc=0.0, ent=0.0),   # (#354: sc, Lock's top-down mixing, and ent, its entrainment: options, off)
-                                    physics=dict(PRESETS['earth10w']['air']['physics'], theta_stars=list(H2_STARS) + [305.0] * HYB_N, **_H2_OFF, **_H3_ON)))
+                                    physics=dict(PRESETS['earth10w']['air']['physics'], theta_stars=list(H2_STARS) + [305.0] * HYB_N, **_H2_OFF, **_H4_D)))
 
 
 def earth10h_n(g, n, frac):

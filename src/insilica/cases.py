@@ -1056,7 +1056,8 @@ _H3_ON = dict(stab_edge=1.0, zone_w=0.05, edge_lin=2000.0, root_dil=2e-3, det_zo
 # ice crystals of 60 um for sunlight with longwave scattering and ice cover (#411), cloud-edge erosion 1e-4 /s in the free troposphere
 # only (#411), in-plume rain c0_pl 1.4e-3 with its cold-cloud boost c0_bf 0.5 (#409, #411); equilibrium 292.0 K, WINDS pass, SST +2.78 K
 _H4_D = dict(stab_edge=0.0, zone_w=0.0, edge_lin=0.0, root_dil=0.0, det_zone=0.0, re_sun=60.0, lw_sun=1.0, ice_cov=1.0, ero_k=1e-4,
-             ero_ft=1.0, c0_pl=1.4e-3, c0_bf=0.5)
+             ero_ft=1.0, c0_pl=1.4e-3, c0_bf=0.5,
+             cr_lev=1.0)   # (#418, owner 2026-12-07: 'Adopt cr_lev') the plumes' rain evaporates in each layer it falls through (#416)
 PRESETS['earth10h'] = dict(PRESETS['earth10w'], build=earth10h, stress=[0.0] * (len(H2_STARS) + 1 + HYB_N),
                            air=dict(PRESETS['earth10w']['air'], hybrid=dict(HYBRID, mix=1, sc=0.0, ent=0.0),   # (#354: sc, Lock's top-down mixing, and ent, its entrainment: options, off)
                                     physics=dict(PRESETS['earth10w']['air']['physics'], theta_stars=list(H2_STARS) + [305.0] * HYB_N, **_H2_OFF, **_H4_D)))

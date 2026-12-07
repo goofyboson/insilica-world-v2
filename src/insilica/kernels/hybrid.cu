@@ -165,7 +165,8 @@ extern "C" __global__ void hyb_remap(int N, int L, int n, real top, const real* 
 // exchange coefficients c go to cx (L, N) for the winds' solve on the edges (hyb_mix_u).
 extern "C" __global__ void hyb_mix(int N, int L, int n, real grav, real cp, real kappa, real p0, real rd, real dt, real kmin,
                                    const real* h, real* theta, real* q, real* cw, const real* Ts, const real* ch, const real* cd,
-                                   const real* uabs, const real* evap, real* cx, real* hbl, const real* qrk, real sc, real ent, const real* cov, real lcl, real inv) {
+                                   const real* uabs, const real* evap, real* cx, real* hbl, const real* qrk, real sc, real ent, const real* cov, real lcl, real inv,
+                                   real cg) {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= N) return;
   const int k0 = L - n, bot = L - 1;
@@ -247,8 +248,8 @@ extern "C" __global__ void hyb_mix(int N, int L, int n, real grav, real cp, real
     vsc = cbrt(grav / th[kt] * dF / (rt * cp) * zml);
   }
   // the interfaces' exchange coefficients (the interface below layer k, k0 <= k < bot)
-  real c[LMAX];
-  for (int k = 0; k < L; k++) c[k] = 0;
+  real c[LMAX], kl[LMAX];
+  for (int k = 0; k < L; k++) { c[k] = 0; kl[k] = 0; }
   for (int k = k0; k < bot; k++) {
     const real zz = zi[k + 1];
     real K = kmin;
@@ -256,12 +257,14 @@ extern "C" __global__ void hyb_mix(int N, int L, int n, real grav, real cp, real
       const real f = 1 - zz / hb;
       const real wsz = B > 0 ? cbrt(us * us * us + (real)0.6 * ws * ws * ws * zz / hb) : us / (1 + 5 * zz / fmax(Lmo, (real)1));
       K = fmax(kmin, (real)0.4 * wsz * zz * f * f);
+      kl[k] = (real)0.4 * wsz * zz * f * f;
     }
     if (vsc > 0 && zz < zml) K += sc * (real)0.85 * (real)0.4 * vsc * zz * zz / zml * sqrt(1 - zz / zml);
     const real Ti = (real)0.5 * (th[k] * pib[k] + th[k + 1] * pib[k + 1]) / cp, rho = pe[k + 1] / (rd * Ti);
     const real dp = (real)0.5 * (pe[k + 2] - pe[k]);
     c[k] = rho * rho * grav * K / dp;
     rho_i[k] = rho;
+    kl[k] *= rho;
   }
   // (#354, ent) entrainment at the boundary layer's top (Lock et al. 2000): w_e = A (w_m^3 + V_sc^3) / (z_i g dtheta_v / theta_v), A 0.23, the
   // inversion's jump dtheta_v between the top layer and the one above (at least 0.5 K); as an exchange across that interface, rho w_e;
@@ -305,6 +308,16 @@ extern "C" __global__ void hyb_mix(int N, int L, int n, real grav, real cp, real
     for (int k = k0; k <= bot; k++) {
       const real up = k > k0 ? c[k - 1] : (real)0, dn = k < bot ? c[k] : (real)0;
       a[k] = -dt * up; cc[k] = -dt * dn; bb[k] = mu[k] + dt * (up + dn); d[k] = mu[k] * X[(size_t)k * N + i];
+    }
+    // cg (#414): Holtslag & Boville (1993)'s non-local transport, the counter-gradient term of the K-profile this mixing follows (CAM3/4's
+    // boundary layer): in a convective boundary layer the surface's thermals carry heat and vapor to its top whatever the local gradient,
+    // flux -K (dX/dz - gamma), gamma = 8.5 (w'X')_0 / (w_m h); with the local term alone the surface's vapor flux needed a gradient, and the
+    // decks' layers fell ~1.6 g/kg from the surface to the boundary layer's top, under their condensation level (rho K gamma across each
+    // interface below h, explicit, in flux form: what leaves the layer below arrives in the one above)
+    if (cg > 0 && B > 0 && f < 2 && hb > z[bot]) {
+      const real fx0 = f == 0 ? H / (rhob * cp) * th[bot] / Tb : E / rhob;
+      const real gam = cg * (real)8.5 * fx0 / (wm * hb);
+      for (int k = k0; k < bot; k++) if (kl[k] > 0) { const real F = dt * kl[k] * gam; d[k] += F; d[k + 1] -= F; }
     }
     for (int k = k0 + 1; k <= bot; k++) { const real m = a[k] / bb[k - 1]; bb[k] -= m * cc[k - 1]; d[k] -= m * d[k - 1]; }
     real xn[LMAX];

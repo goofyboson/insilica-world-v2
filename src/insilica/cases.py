@@ -1024,6 +1024,11 @@ H2_STARS = (500.0, 380.0, 330.0, 315.0, 305.0)
 # and moist (clear-sky OLR 4% low); the decks' inversion 4.4 K short
 H4_STARS = (500.0, 380.0, 350.0, 330.0, 322.0, 315.0, 310.0, 305.0)
 _H4_SPLITS = ((4, 308.0, 312.0), (3, 318.0, 326.0), (2, 340.0, 360.0))   # (layer of H2_STARS' column, the lower and upper parts' theta)
+# (#422) the zone in seven layers, finer toward the ground and through the boundary layer's top (~995, 975, 950, 920, 885, 840, 790 hPa edges
+# at 1000 hPa): with six (55 ... 20 hPa) the decks' inversion lay across two thick layers and their cloud stayed thin (fresh screens over
+# WOA23: decks -31.6 -> -47.5 W/m^2)
+H4_N = 7
+H4_FRAC = tuple(x / 220.0 for x in (50.0, 45.0, 35.0, 30.0, 25.0, 20.0, 15.0))
 
 
 def _split_theta_layer(h, th, q, u, k, lo, hi):
@@ -1040,10 +1045,11 @@ def earth10h(g, fine=True):
     """earth10's start made hybrid: the column's lowest HYB_TOP sliced into HYB_N terrain-following layers (hybrid.split); of earth10's
     layers below 305 K (the 295-305 K layer, the cloud, cumulus and cloud-base layers and the mixed layer) what lies above the zone is
     merged into one transition layer (mass-weighted theta, vapor and wind), the theta layers above kept (H2_STARS); fine (#419): those
-    split into H4_STARS."""
+    split into H4_STARS, the zone in H4_N layers of shares H4_FRAC (#422; else HYB_N, HYB_FRAC)."""
     from .hybrid import split
     h, b, u, x = earth10(g)
-    hn, tn, qn, un = split(h, x['theta'], HYB_N, HYB_TOP, HYB_FRAC, q=x['q'], u=u, eI=g.eI)
+    n_, fr_ = (H4_N, H4_FRAC) if fine else (HYB_N, HYB_FRAC)
+    hn, tn, qn, un = split(h, x['theta'], n_, HYB_TOP, fr_, q=x['q'], u=u, eI=g.eI)
     k5, L0 = len(H2_STARS), h.shape[0]
     m = hn[k5:L0].sum(0)
     th5 = np.where(m > 0, (hn[k5:L0] * tn[k5:L0]).sum(0) / np.maximum(m, 1e-30), 300.0)
@@ -1077,9 +1083,10 @@ _H3_ON = dict(stab_edge=1.0, zone_w=0.05, edge_lin=2000.0, root_dil=2e-3, det_zo
 _H4_D = dict(stab_edge=0.0, zone_w=0.0, edge_lin=0.0, root_dil=0.0, det_zone=0.0, re_sun=60.0, lw_sun=1.0, ice_cov=1.0, ero_k=1e-4,
              ero_ft=1.0, c0_pl=1.4e-3, c0_bf=0.5,
              cr_lev=1.0)   # (#418, owner 2026-12-07: 'Adopt cr_lev') the plumes' rain evaporates in each layer it falls through (#416)
-PRESETS['earth10h'] = dict(PRESETS['earth10w'], build=earth10h, stress=[0.0] * (len(H4_STARS) + 1 + HYB_N),   # (#419: H4_STARS' finer layers)
-                           air=dict(PRESETS['earth10w']['air'], hybrid=dict(HYBRID, mix=1, sc=0.0, ent=0.0),   # (#354: sc, Lock's top-down mixing, and ent, its entrainment: options, off)
-                                    physics=dict(PRESETS['earth10w']['air']['physics'], theta_stars=list(H4_STARS) + [305.0] * HYB_N, **_H2_OFF, **_H4_D)))
+PRESETS['earth10h'] = dict(PRESETS['earth10w'], build=earth10h, stress=[0.0] * (len(H4_STARS) + 1 + H4_N),   # (#419: H4_STARS' finer layers; #422: H4_N)
+                           air=dict(PRESETS['earth10w']['air'], hybrid=dict(HYBRID, n=H4_N, frac=H4_FRAC, mix=1, sc=0.0, ent=0.0),   # (#354: sc, Lock's top-down mixing, and ent, its entrainment: options, off)
+                                    physics=dict(PRESETS['earth10w']['air']['physics'], theta_stars=list(H4_STARS) + [305.0] * H4_N, **_H2_OFF, **_H4_D,
+                                                 sw_mro=1.0)))   # (#422, owner 2026-12-08: 'Yes, adopt and continue') the shortwave's clouds at maximum-random overlap
 
 
 def earth10h_n(g, n, frac):

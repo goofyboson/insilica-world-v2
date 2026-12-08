@@ -338,7 +338,7 @@ def test_earth_budget(record):
 
     # OBSERVED SEA (V2-7b, SPEC #311): from the same state, the air over WOA23's annual surface (the sea's mixed layer relaxed to it each
     # day, a 2-day scale), 30 days to adjust and a year measured: the air's own errors apart from the ocean's (#287). The tropical sea's
-    # evaporation and the mixed layer's relative humidity there (at the surface's pressure), the cloud effect on sunlight over the
+    # evaporation and the relative humidity there at 2 m (#420; before it the bottom layer's at the surface's pressure), the cloud effect on sunlight over the
     # stratocumulus seas (California, Peru, Namibia) and in 10° bands against CERES EBAF Ed2.8 (2001–2013, tools/ceres_cre.py, over the
     # same cells), and the rain's 10° bands against GPCP. Limits agreed after the first numbers (#305, #311): evaporation 3.5–4.5 mm/day,
     # relative humidity 0.75–0.85, the stratocumulus seas' cloud effect within 15 W/m² of CERES, each rain band 50°S–50°N within 30%
@@ -352,18 +352,41 @@ def test_earth_budget(record):
     for _ in range(30):
         w.step(day)
         relax()
-    o_ = {k: cp.zeros(g.N) for k in ('evap', 'q', 'th', 'ps', 'sw', 'rain')}
+    # (#420, owner 2026-12-08: 'Yes, use 2-m humidity') the relative humidity at 2 m, as models report it against observed near-surface air:
+    # the bottom layer's air (at the surface layer's reference height z_r = max(10 m, a tenth of its depth), as air.cu's surface_layer)
+    # brought down the surface layer's log profile to the sea's (q_sea q_s(T_s), T_s): X(2 m) = X_s + (X_r - X_s) ln(2/z_h) / ln(z_r/z_h),
+    # z_h = 0.40 nu / u* (Beljaars 1995, the kernel's), u* from its drag; neutral (the tropical sea's surface layer is near it)
+    rd_ = w.gas['rd']
+    def two_metre():
+        ps_ = P_['grav'] * w.h.sum(0)
+        Tr = w.theta[bot] * (ps_ / P_['p0']) ** P_['kappa']
+        depth = rd_ * Tr / P_['grav'] * cp.log(ps_ / cp.maximum(ps_ - P_['grav'] * w.h[bot], 1.0))
+        zr = cp.maximum(10.0, 0.1 * depth)
+        rho = ps_ / (rd_ * Tr)
+        Ub = cp.sqrt(w.physics.uabs ** 2 + P_['bulk_gust'] ** 2)
+        us = cp.maximum(cp.sqrt(w.physics.cd * Ub / rho), 1e-3)
+        zh = 0.40 * 1.5e-5 / us
+        f = cp.log(2.0 / zh) / cp.log(zr / zh)
+        Ts_ = w.Ts
+        qs_ = (P_['q_sea'] if P_['q_sea'] > 0 else 1.0) * 0.622 * 611.0 * cp.exp(17.27 * (Ts_ - 273.15) / (Ts_ - 35.85)) / ps_
+        return Ts_ + (Tr - Ts_) * f, qs_ + (w.q[bot] - qs_) * f
+    o_ = {k: cp.zeros(g.N) for k in ('evap', 'q', 'th', 'ps', 'sw', 'rain', 'T2', 'q2')}
     for _ in range(365):
         for _ in range(4):
             w.step(day // 4)
             p = w.physics
             o_['evap'] += p.evap; o_['q'] += w.q[bot]; o_['th'] += w.theta[bot]; o_['ps'] += P_['grav'] * w.h.sum(0)
             o_['sw'] += p.cloudo[L + 1]; o_['rain'] += p.rain
+            if w.physics.cd is not None:
+                T2_, q2_ = two_metre()
+                o_['T2'] += T2_; o_['q2'] += q2_
         relax()
     o_ = {k: v.get() / (4 * 365) for k, v in o_.items()}
     Ta = o_['th'] * (o_['ps'] / P_['p0']) ** P_['kappa']
     es = 611.2 * np.exp(17.67 * (Ta - 273.15) / (Ta - 29.65))
-    rh = o_['q'] / (0.622 * es / (o_['ps'] - 0.378 * es))
+    rhl = o_['q'] / (0.622 * es / (o_['ps'] - 0.378 * es))           # (the bottom layer's own, reported)
+    es2 = 611.2 * np.exp(17.67 * (o_['T2'] - 273.15) / (o_['T2'] - 29.65))
+    rh = o_['q2'] / (0.622 * es2 / (o_['ps'] - 0.378 * es2)) if w.physics.cd is not None else rhl
     lon = (np.degrees(g.lon) + 180) % 360 - 180
     trop = sm & (np.abs(lat) < 10)
     sc = sm & (((lat >= 15) & (lat < 30) & (lon >= -140) & (lon < -115)) | ((lat >= -30) & (lat < -10) & (lon >= -95) & (lon < -75))
@@ -373,14 +396,15 @@ def test_earth_budget(record):
     swb = [(av(o_['sw'], sm & (lat >= x) & (lat < x + 10)), av(cer, sm & (lat >= x) & (lat < x + 10))) for x in range(-60, 60, 10)]
     zr = zmb(o_['rain'] * 86400.0, 10)
     ev, rht, scm, sco = av(o_['evap'], trop) * 86400, av(rh, trop), av(o_['sw'], sc), av(cer, sc)
+    rhlt = av(rhl, trop)
     rbo = {i: zr[i] / ro['bands'][i] - 1 for i in mid}
     oko = 3.5 <= ev <= 4.5 and 0.75 <= rht <= 0.85 and abs(scm - sco) <= 15 and all(abs(x) <= 0.30 for x in rbo.values())
     record('OBSERVED SEA', f'a year over WOA23\'s annual surface after 30 days (relaxed daily): tropical sea 10°S–10°N evaporation '
-           f'{ev:.2f} mm/day, the mixed layer\'s relative humidity there {rht:.2f}; cloud effect on sunlight over the stratocumulus seas '
+           f'{ev:.2f} mm/day, the relative humidity at 2 m there {rht:.2f} (the bottom layer\'s own {rhlt:.2f}); cloud effect on sunlight over the stratocumulus seas '
            f'{scm:+.1f} W/m² (CERES {sco:+.1f}), in 10° bands 60°S–60°N over the sea ' + ', '.join(f'{x:+.0f} ({y:+.0f})' for x, y in swb)
            + ' W/m²; rain, 10° bands 50°S–50°N ' + ', '.join(f'{100 * rbo[i]:+.0f}%' for i in mid)
            + f' against GPCP, global {float(np.average(o_["rain"] * 86400.0, weights=A_)):.2f} mm/day',
-           'evaporation 3.5–4.5 mm/day; relative humidity 0.75–0.85; stratocumulus seas within 15 W/m² of CERES; each rain band 50°S–50°N within 30%', oko,
+           'evaporation 3.5–4.5 mm/day; relative humidity at 2 m 0.75–0.85; stratocumulus seas within 15 W/m² of CERES; each rain band 50°S–50°N within 30%', oko,
            title='OBSERVED SEA earth10\'s air over the observed sea surface (V2-7b, SPEC #311)')
     assert ok and okw and okr and oks and oko
 

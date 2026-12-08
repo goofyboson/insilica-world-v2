@@ -9,7 +9,7 @@
 #define REAL double
 #endif
 typedef REAL real;
-#define LMAX 16
+#define LMAX 20
 
 // (#351) the monotonized-central limited slope (top minus bottom) of layer k's x from the layers above (k - 1) and below (k + 1);
 // 0 at the column's ends. A slab of mass share f leaving through the layer's top has mean x + s (1 - f) / 2, through its bottom x - s (1 - f) / 2

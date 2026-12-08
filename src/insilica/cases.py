@@ -1019,12 +1019,28 @@ PRESETS['rest_theta4'] = dict(PRESETS['rest_theta'], build=lambda g: rest_theta(
 
 # ---- H2 (#353): the hybrid Earth: earth10's physics and sea over HYB_N terrain-following layers, its theta layers from 305 K up ----
 H2_STARS = (500.0, 380.0, 330.0, 315.0, 305.0)
+# (#419) the free troposphere in finer theta layers: 330-380 K split at 350, 315-330 K at 322, 305-315 K at 310. In three layers above
+# the zone the mid troposphere's temperature followed the layers' masses (#415: the 330 K surface ~50 hPa high), 3-4 K cold at 500-300 hPa
+# and moist (clear-sky OLR 4% low); the decks' inversion 4.4 K short
+H4_STARS = (500.0, 380.0, 350.0, 330.0, 322.0, 315.0, 310.0, 305.0)
+_H4_SPLITS = ((4, 308.0, 312.0), (3, 318.0, 326.0), (2, 340.0, 360.0))   # (layer of H2_STARS' column, the lower and upper parts' theta)
 
 
-def earth10h(g):
+def _split_theta_layer(h, th, q, u, k, lo, hi):
+    """Layer k split in two at the middle of lo and hi: the upper part's theta hi, the lower part's lo, their masses keeping the layer's
+    mean theta (each at least a tenth of it), both its vapor and wind (as earth7's split, #153)."""
+    f = np.clip((hi - th[k]) / (hi - lo), 0.1, 0.9)
+    N = h.shape[1]
+    return (np.concatenate([h[:k], ((1 - f) * h[k])[None], (f * h[k])[None], h[k + 1:]]),
+            np.concatenate([th[:k], np.full((1, N), hi), np.full((1, N), lo), th[k + 1:]]),
+            np.concatenate([q[:k + 1], q[k:]]), np.concatenate([u[:k + 1], u[k:]]))
+
+
+def earth10h(g, fine=True):
     """earth10's start made hybrid: the column's lowest HYB_TOP sliced into HYB_N terrain-following layers (hybrid.split); of earth10's
     layers below 305 K (the 295-305 K layer, the cloud, cumulus and cloud-base layers and the mixed layer) what lies above the zone is
-    merged into one transition layer (mass-weighted theta, vapor and wind), the theta layers above kept."""
+    merged into one transition layer (mass-weighted theta, vapor and wind), the theta layers above kept (H2_STARS); fine (#419): those
+    split into H4_STARS."""
     from .hybrid import split
     h, b, u, x = earth10(g)
     hn, tn, qn, un = split(h, x['theta'], HYB_N, HYB_TOP, HYB_FRAC, q=x['q'], u=u, eI=g.eI)
@@ -1042,6 +1058,9 @@ def earth10h(g):
     for k in range(H.shape[0] - 2, -1, -1):
         T[k] = np.where(empty[k], np.maximum(T[k], T[k + 1]), T[k])
     H = np.where(empty, 10.0, H)
+    if fine:
+        for k, lo, hi in _H4_SPLITS:
+            H, T, Q, U = _split_theta_layer(H, T, Q, U, k, lo, hi)
     return H, b, U, dict(x, theta=T, q=Q)
 
 
@@ -1058,9 +1077,9 @@ _H3_ON = dict(stab_edge=1.0, zone_w=0.05, edge_lin=2000.0, root_dil=2e-3, det_zo
 _H4_D = dict(stab_edge=0.0, zone_w=0.0, edge_lin=0.0, root_dil=0.0, det_zone=0.0, re_sun=60.0, lw_sun=1.0, ice_cov=1.0, ero_k=1e-4,
              ero_ft=1.0, c0_pl=1.4e-3, c0_bf=0.5,
              cr_lev=1.0)   # (#418, owner 2026-12-07: 'Adopt cr_lev') the plumes' rain evaporates in each layer it falls through (#416)
-PRESETS['earth10h'] = dict(PRESETS['earth10w'], build=earth10h, stress=[0.0] * (len(H2_STARS) + 1 + HYB_N),
+PRESETS['earth10h'] = dict(PRESETS['earth10w'], build=earth10h, stress=[0.0] * (len(H4_STARS) + 1 + HYB_N),   # (#419: H4_STARS' finer layers)
                            air=dict(PRESETS['earth10w']['air'], hybrid=dict(HYBRID, mix=1, sc=0.0, ent=0.0),   # (#354: sc, Lock's top-down mixing, and ent, its entrainment: options, off)
-                                    physics=dict(PRESETS['earth10w']['air']['physics'], theta_stars=list(H2_STARS) + [305.0] * HYB_N, **_H2_OFF, **_H4_D)))
+                                    physics=dict(PRESETS['earth10w']['air']['physics'], theta_stars=list(H4_STARS) + [305.0] * HYB_N, **_H2_OFF, **_H4_D)))
 
 
 def earth10h_n(g, n, frac):
@@ -1069,7 +1088,7 @@ def earth10h_n(g, n, frac):
     keep = HYB_N, HYB_FRAC
     HYB_N, HYB_FRAC = n, tuple(frac)
     try:
-        return earth10h(g)
+        return earth10h(g, fine=False)          # (#419: the probe keeps H2_STARS' layers; with H4_STARS' 9 zone layers would pass the limit of 16)
     finally:
         HYB_N, HYB_FRAC = keep
 

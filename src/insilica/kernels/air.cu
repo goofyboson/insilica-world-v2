@@ -1928,6 +1928,11 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
   MLA()
   crossing(L, P, mu, th, q, dth, dth[top], pib, wxo, gross, cloudy ? cl : (real*)0,
            radf ? (edges ? dtop : (L > 1 ? dtop1 : (real*)0)) : (real*)0, edges && radf ? dbot : (real*)0);
+#ifdef VAPDIAG
+  // (diagnostics: each layer's top-edge heating the crossing used, its mean heating, and its latent heating, rows 52L+48 ...)
+  if (dgo && radf) for (int k = 0; k < L; k++) { dgo[(size_t)(52 * L + 48 + k) * N + i] = dtop[k]; dgo[(size_t)(53 * L + 48 + k) * N + i] = dth[k];
+                                                  dgo[(size_t)(54 * L + 48 + k) * N + i] = dlat[k]; dgo[(size_t)(55 * L + 48 + k) * N + i] = qrad[k] * dt / (mu[k] * pib[k]); }
+#endif
   MLB(0)
   // the surface's buoyancy flux sets the layer's depth (decision #98): rising, it entrains air from above at bl_ent of that flux across the jump to it
   // (Tennekes 1973); falling, turbulence dies and the layer gives its top back as residual air, at the whole flux, down to a thin night layer

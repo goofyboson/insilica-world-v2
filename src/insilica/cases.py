@@ -1086,7 +1086,11 @@ _H4_D = dict(stab_edge=0.0, zone_w=0.0, edge_lin=0.0, root_dil=0.0, det_zone=0.0
 PRESETS['earth10h'] = dict(PRESETS['earth10w'], build=earth10h, stress=[0.0] * (len(H4_STARS) + 1 + H4_N),   # (#419: H4_STARS' finer layers; #422: H4_N)
                            air=dict(PRESETS['earth10w']['air'], hybrid=dict(HYBRID, n=H4_N, frac=H4_FRAC, mix=1, sc=0.0, ent=0.0),   # (#354: sc, Lock's top-down mixing, and ent, its entrainment: options, off)
                                     physics=dict(PRESETS['earth10w']['air']['physics'], theta_stars=list(H4_STARS) + [305.0] * H4_N, **_H2_OFF, **_H4_D,
-                                                 sw_mro=1.0)))   # (#422, owner 2026-12-08: 'Yes, adopt and continue') the shortwave's clouds at maximum-random overlap
+                                                 sw_mro=1.0,     # (#422, owner 2026-12-08: 'Yes, adopt and continue') the shortwave's clouds at maximum-random overlap
+                                                 # (#425, owner 2026-12-08: 'do it all, make it work') the plumes' detrained condensate evaporating into 0.3 of its air's
+                                                 # mass of the layer's air (#423), marine stratus from the inversion's strength at 1.6 times Klein & Hartmann's (#424),
+                                                 # cloud liquid to -40 C (Hu et al. 2010's supercooled liquid; #201)
+                                                 det_ev=0.3, st_kh=1.6, liq_cold=40.0)))
 
 
 def earth10h_n(g, n, frac):

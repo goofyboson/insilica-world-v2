@@ -1067,6 +1067,9 @@ def earth10h(g, fine=True):
     if fine:
         for k, lo, hi in _H4_SPLITS:
             H, T, Q, U = _split_theta_layer(H, T, Q, U, k, lo, hi)
+    # (#434) the stratosphere (the layers above 380 K) starts at the vapor fd_cp's cold point lets in (~12 ppmv), not the ~40 the 380 K
+    # edge's mean temperature let in: its circulation replaces that air only over years
+    Q[:2] = np.minimum(Q[:2], 7.5e-6)
     return H, b, U, dict(x, theta=T, q=Q)
 
 
@@ -1090,7 +1093,8 @@ PRESETS['earth10h'] = dict(PRESETS['earth10w'], build=earth10h, stress=[0.0] * (
                                                  # (#425, owner 2026-12-08: 'do it all, make it work') the plumes' detrained condensate evaporating into 0.3 of its air's
                                                  # mass of the layer's air (#423), marine stratus from the inversion's strength at 1.6 times Klein & Hartmann's (#424),
                                                  # cloud liquid to -40 C (Hu et al. 2010's supercooled liquid; #201)
-                                                 det_ev=0.3, st_kh=1.6, liq_cold=40.0)))
+                                                 det_ev=0.3, st_kh=1.6, liq_cold=40.0,
+                                                 fd_cp=1.0)))   # (#434, owner 2026-12-11: 'keep working, fix these things') freeze-drying at the column's cold point
 
 
 def earth10h_n(g, n, frac):

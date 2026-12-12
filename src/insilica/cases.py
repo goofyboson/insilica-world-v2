@@ -1093,8 +1093,11 @@ PRESETS['earth10h'] = dict(PRESETS['earth10w'], build=earth10h, stress=[0.0] * (
                                                  # (#425, owner 2026-12-08: 'do it all, make it work') the plumes' detrained condensate evaporating into 0.3 of its air's
                                                  # mass of the layer's air (#423), marine stratus from the inversion's strength at 1.6 times Klein & Hartmann's (#424),
                                                  # cloud liquid to -40 C (Hu et al. 2010's supercooled liquid; #201)
-                                                 det_ev=0.3, st_kh=1.6, liq_cold=40.0,
-                                                 fd_cp=1.0)))   # (#434, owner 2026-12-11: 'keep working, fix these things') freeze-drying at the column's cold point
+                                                 det_ev=0.3, st_kh=0.8, liq_cold=40.0,   # (#437: st_kh 1.6 -> 0.8 with #436's plume_ent=0)
+                                                 fd_cp=1.0,     # (#434, owner 2026-12-11: 'keep working, fix these things') freeze-drying at the column's cold point
+                                                 # (#436, owner 2026-12-11: 'fix the cold free troposphere') the deep plume entrains at the IFS's rate alone:
+                                                 # #103's per-Pa mixing on top of it diluted the upper plume the IFS leaves near undiluted
+                                                 plume_ent=0.0)))
 
 
 def earth10h_n(g, n, frac):

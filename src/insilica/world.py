@@ -705,13 +705,15 @@ class World:
     def _carried(self):
         """(#438) What the physics carries from one step to the next besides the state: the clouds the next radiation step sees
         (physics.cloudo), the column's convective state and its falling rain (physics.conv, physics.rainp) and the radiation's fluxes held
-        between its steps (lw.radf, lw.sub, sw.swf), and the ocean's flux accumulators between its mixing steps; without them a loaded world's first
+        between its steps (lw.radf, lw.sub, sw.swf), the ocean's flux accumulators between its mixing steps, the
+        sunlight's surface albedo, and the ocean's barotropic mode and tide; without them a loaded world's first
         steps ran on clear skies and zero fluxes, so a restart did not continue the run it was saved from."""
         out = {}
         ph = getattr(self, 'physics', None) if self.air else None
         if ph is not None:
             out['c_cloudo'] = ph.cloudo
             out['c_conv'] = ph.conv                               # (the column's convective state carried to its next step)
+            out['c_swalb'] = ph.swalb                             # (the surface's albedo the next radiation step's sunlight uses)
             if getattr(ph, 'rainp', None) is not None: out['c_rainp'] = ph.rainp
             if ph.lw is not None: out['c_radf'], out['c_sub'] = ph.lw.radf, ph.lw.sub
             if getattr(ph, 'sw', None) is not None and getattr(ph.sw, 'swf', None) is not None: out['c_swf'] = ph.sw.swf
@@ -721,6 +723,16 @@ class World:
             if isinstance(v, cp.ndarray): out[f'c_sea_{nm}'] = v
         v = getattr(getattr(self, 'routing', None), 'ice_prev', None)
         if isinstance(v, cp.ndarray): out['c_routing_ice_prev'] = v
+        # the ocean's barotropic mode (its free surface and depth-mean current, their previous values) and the tide's
+        oc = getattr(self.sea, 'core', None) if self.sea is not None else None
+        for nm in ('eta', 'eta_prev', 'ub', 'ub0', 'tide'):
+            v = getattr(oc, nm, None)
+            if isinstance(v, cp.ndarray): out[f'c_oc_{nm}'] = v
+        v = getattr(self.sea, 'taum', None) if self.sea is not None else None
+        if isinstance(v, cp.ndarray): out['c_sea_taum'] = v
+        for nm in ('V', 'dsum'):
+            v = getattr(getattr(self, 'tides', None), nm, None)
+            if isinstance(v, cp.ndarray): out[f'c_tides_{nm}'] = v
         return out
 
     def save(self, path):

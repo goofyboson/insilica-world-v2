@@ -702,10 +702,33 @@ class World:
         return h.hexdigest()
 
     # ---- save / load ----
+    def _carried(self):
+        """(#438) What the physics carries from one step to the next besides the state: the clouds the next radiation step sees
+        (physics.cloudo), the column's convective state and its falling rain (physics.conv, physics.rainp) and the radiation's fluxes held
+        between its steps (lw.radf, lw.sub, sw.swf), and the ocean's flux accumulators between its mixing steps; without them a loaded world's first
+        steps ran on clear skies and zero fluxes, so a restart did not continue the run it was saved from."""
+        out = {}
+        ph = getattr(self, 'physics', None) if self.air else None
+        if ph is not None:
+            out['c_cloudo'] = ph.cloudo
+            out['c_conv'] = ph.conv                               # (the column's convective state carried to its next step)
+            if getattr(ph, 'rainp', None) is not None: out['c_rainp'] = ph.rainp
+            if ph.lw is not None: out['c_radf'], out['c_sub'] = ph.lw.radf, ph.lw.sub
+            if getattr(ph, 'sw', None) is not None and getattr(ph.sw, 'swf', None) is not None: out['c_swf'] = ph.sw.swf
+        # the ocean's air-flux accumulators between its mixing steps, and the ice the last step saw
+        for nm in ('fw_acc', 'q_acc', 'sun_acc', 'tau_acc', 'ice_prev', 'qocean', 'qsw', 'diss'):
+            v = getattr(self.sea, nm, None) if self.sea is not None else None
+            if isinstance(v, cp.ndarray): out[f'c_sea_{nm}'] = v
+        v = getattr(getattr(self, 'routing', None), 'ice_prev', None)
+        if isinstance(v, cp.ndarray): out['c_routing_ice_prev'] = v
+        return out
+
     def save(self, path):
         meta = dict(kind='insilica-world-v2', n=self.n, preset=self.preset, layers=self.L, dt=self.dt, tick=self.tick,
-                    params=self.params, order=self.grid.order, gridHash=gridmod.generator_hash(), sourceHash=source_hash())
-        savefile.write(path, meta, {**{k: getattr(self, k).get() for k in self.STATE}, 'b': self.b.get()})
+                    params=self.params, order=self.grid.order, gridHash=gridmod.generator_hash(), sourceHash=source_hash(),
+                    rad0=self._rad0)
+        savefile.write(path, meta, {**{k: getattr(self, k).get() for k in self.STATE}, 'b': self.b.get(),
+                                    **{k: v.get() for k, v in self._carried().items()}})
 
     @classmethod
     def load(cls, path):
@@ -732,4 +755,10 @@ class World:
         if w.sea is not None:
             w._sync_sea()
         w.tick = w._tick0 = w._tick_start = w._rad0 = meta['tick']
+        # (#438) the carried physics and the radiation's step phase, where the save has them (older saves: as before)
+        for k, v in w._carried().items():
+            if k in arrays and arrays[k].shape == v.shape:
+                v[...] = cp.asarray(arrays[k].astype(v.dtype))
+        if 'rad0' in meta and all(k in arrays for k in w._carried()):
+            w._rad0 = int(meta['rad0'])
         return w

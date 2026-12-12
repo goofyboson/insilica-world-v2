@@ -347,6 +347,19 @@ def relief_ice_height(g):
 PRESETS['relief_ice'] = dict(PRESETS['relief'], build=lambda g: _over_terrain(g, relief_ice_height(g)))
 
 
+def _fill_empty(g, near, xyz):
+    """(#438) The 1-degree tables' points to grid cells: each point goes to its nearest cell (near); a cell no point is nearest to (from
+    n = 6, ~1 degree, on: 2110 of n = 6's 40962 cells, 500 of them over land) takes its own nearest point as one more sample. Before, such
+    a cell had no land and so became sea at sea level, a hole in the terrain (one at 35 N 87 E, 5 km below its Tibetan neighbours, sent
+    n = 6 to NaN). Returns (near, src): the cell and the table index of every sample; with no empty cell, near and arange (as before)."""
+    src = np.arange(len(xyz))
+    empty = np.flatnonzero(np.bincount(near, minlength=g.N) == 0)
+    if empty.size:
+        nn = np.concatenate([np.argmax(g.pos[empty[i:i + 512]] @ xyz.T, axis=1) for i in range(0, empty.size, 512)])
+        near, src = np.concatenate([near, empty]), np.concatenate([src, nn])
+    return near, src
+
+
 _EARTH = {}
 
 
@@ -359,12 +372,13 @@ def earth_land(g):
         la, lo = np.meshgrid(lat, lon, indexing='ij')
         xyz = np.stack([np.cos(la) * np.cos(lo), np.cos(la) * np.sin(lo), np.sin(la)], axis=-1).reshape(-1, 3)
         near = np.concatenate([np.argmax(xyz[i:i + 2000] @ g.pos.T, axis=1) for i in range(0, len(xyz), 2000)])
-        w, f = np.cos(la).ravel(), d['land'].astype(float).ravel()
+        near, src = _fill_empty(g, near, xyz)
+        w, f = np.cos(la).ravel()[src], d['land'].astype(float).ravel()[src]
         A = np.bincount(near, w, g.N)
         fl = np.bincount(near, w * f, g.N)
-        hl = np.bincount(near, w * f * d['elev'].astype(float).ravel(), g.N)
+        hl = np.bincount(near, w * f * d['elev'].astype(float).ravel()[src], g.N)
         land = fl > 0.5 * np.maximum(A, 1e-30)
-        sea = np.bincount(near, w * (1 - f) * d['depth'].astype(float).ravel(), g.N)
+        sea = np.bincount(near, w * (1 - f) * d['depth'].astype(float).ravel()[src], g.N)
         _EARTH[g.N] = land, np.where(land, hl / np.maximum(fl, 1e-30), 0.0), sea / np.maximum(A - fl, 1e-30)
     return _EARTH[g.N]
 
@@ -384,8 +398,9 @@ def earth_rough(g):
         la, lo = np.meshgrid(lat, lon, indexing='ij')
         xyz = np.stack([np.cos(la) * np.cos(lo), np.cos(la) * np.sin(lo), np.sin(la)], axis=-1).reshape(-1, 3)
         near = np.concatenate([np.argmax(xyz[i:i + 2000] @ g.pos.T, axis=1) for i in range(0, len(xyz), 2000)])
-        w = np.cos(la).ravel()
-        _ROUGH[g.N] = np.bincount(near, w * d['h2'].ravel().astype(float), g.N) / np.maximum(np.bincount(near, w, g.N), 1e-30)
+        near, src = _fill_empty(g, near, xyz)
+        w = np.cos(la).ravel()[src]
+        _ROUGH[g.N] = np.bincount(near, w * d['h2'].ravel()[src].astype(float), g.N) / np.maximum(np.bincount(near, w, g.N), 1e-30)
     return _ROUGH[g.N]
 
 
@@ -401,8 +416,9 @@ def earth_nbot(g):
         la, lo = np.meshgrid(lat, lon, indexing='ij')
         xyz = np.stack([np.cos(la) * np.cos(lo), np.cos(la) * np.sin(lo), np.sin(la)], axis=-1).reshape(-1, 3)
         near = np.concatenate([np.argmax(xyz[i:i + 2000] @ g.pos.T, axis=1) for i in range(0, len(xyz), 2000)])
-        w = np.cos(la).ravel() * (d['n'].ravel() > 0)
-        _NBOT[g.N] = np.bincount(near, w * d['n'].ravel().astype(float), g.N) / np.maximum(np.bincount(near, w, g.N), 1e-30)
+        near, src = _fill_empty(g, near, xyz)
+        w = np.cos(la).ravel()[src] * (d['n'].ravel()[src] > 0)
+        _NBOT[g.N] = np.bincount(near, w * d['n'].ravel()[src].astype(float), g.N) / np.maximum(np.bincount(near, w, g.N), 1e-30)
     return _NBOT[g.N]
 
 
@@ -418,8 +434,9 @@ def earth_sso(g):
         la, lo = np.meshgrid(lat, lon, indexing='ij')
         xyz = np.stack([np.cos(la) * np.cos(lo), np.cos(la) * np.sin(lo), np.sin(la)], axis=-1).reshape(-1, 3)
         near = np.concatenate([np.argmax(xyz[i:i + 2000] @ g.pos.T, axis=1) for i in range(0, len(xyz), 2000)])
-        w = np.cos(la).ravel() / np.maximum(d['n'].ravel(), 1)       # each point weighted by its area
-        s = {k: np.bincount(near, w * d[k].ravel(), g.N) for k in ('n', 's1', 's2', 'gxx', 'gyy', 'gxy')}
+        near, src = _fill_empty(g, near, xyz)
+        w = np.cos(la).ravel()[src] / np.maximum(d['n'].ravel()[src], 1)       # each point weighted by its area
+        s = {k: np.bincount(near, w * d[k].ravel()[src], g.N) for k in ('n', 's1', 's2', 'gxx', 'gyy', 'gxy')}
         n = np.maximum(s['n'], 1e-30)
         mu = np.sqrt(np.maximum(s['s2'] / n - (s['s1'] / n) ** 2, 0.0))
         K, Lg, M = s['gxx'] / n, s['gyy'] / n, s['gxy'] / n
@@ -458,10 +475,11 @@ def earth_cover(g):
         la, lo = np.meshgrid(lat, lon, indexing='ij')
         xyz = np.stack([np.cos(la) * np.cos(lo), np.cos(la) * np.sin(lo), np.sin(la)], axis=-1).reshape(-1, 3)
         near = np.concatenate([np.argmax(xyz[i:i + 2000] @ g.pos.T, axis=1) for i in range(0, len(xyz), 2000)])
-        w = d['land'].astype(float).ravel()                              # land area per 1-degree cell
+        near, src = _fill_empty(g, near, xyz)
+        w = d['land'].astype(float).ravel()[src]                              # land area per 1-degree cell
         A = np.bincount(near, w, g.N)
-        sh = np.stack([np.bincount(near, w * s.astype(float).ravel(), g.N) for s in d['share']])
-        dry, sat = (np.bincount(near, w * d[k].astype(float).ravel(), g.N) for k in ('dry', 'sat'))
+        sh = np.stack([np.bincount(near, w * s.astype(float).ravel()[src], g.N) for s in d['share']])
+        dry, sat = (np.bincount(near, w * d[k].astype(float).ravel()[src], g.N) for k in ('dry', 'sat'))
         tot = w.sum()
         has = A > 0
         sh = np.where(has, sh / np.maximum(A, 1e-30), (sh.sum(1) / tot)[:, None])
@@ -784,8 +802,9 @@ def mars_topo(g, smooth=MARS_SMOOTH):
         la, lo = np.meshgrid(lat, lon, indexing='ij')
         xyz = np.stack([np.cos(la) * np.cos(lo), np.cos(la) * np.sin(lo), np.sin(la)], axis=-1).reshape(-1, 3)
         near = np.concatenate([np.argmax(xyz[i:i + 2000] @ g.pos.T, axis=1) for i in range(0, len(xyz), 2000)])
-        w = np.cos(la).ravel()
-        _MARS[g.N] = np.bincount(near, w * d['elev'].astype(float).ravel(), g.N) / np.maximum(np.bincount(near, w, g.N), 1e-30)
+        near, src = _fill_empty(g, near, xyz)
+        w = np.cos(la).ravel()[src]
+        _MARS[g.N] = np.bincount(near, w * d['elev'].astype(float).ravel()[src], g.N) / np.maximum(np.bincount(near, w, g.N), 1e-30)
     b = _MARS[g.N].copy()
     wl, d2 = g.le / g.de, float(np.mean(g.de)) ** 2
     for _ in range(smooth):
@@ -801,8 +820,9 @@ def _mars_cells(g, x):
     la, lo = np.meshgrid(lat, lon, indexing='ij')
     xyz = np.stack([np.cos(la) * np.cos(lo), np.cos(la) * np.sin(lo), np.sin(la)], axis=-1).reshape(-1, 3)
     near = np.concatenate([np.argmax(xyz[i:i + 2000] @ g.pos.T, axis=1) for i in range(0, len(xyz), 2000)])
-    w = np.cos(la).ravel()
-    return np.bincount(near, w * np.asarray(x, float).ravel(), g.N) / np.maximum(np.bincount(near, w, g.N), 1e-30)
+    near, src = _fill_empty(g, near, xyz)
+    w = np.cos(la).ravel()[src]
+    return np.bincount(near, w * np.asarray(x, float).ravel()[src], g.N) / np.maximum(np.bincount(near, w, g.N), 1e-30)
 
 
 def mars_surface(g, name):

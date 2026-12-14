@@ -747,8 +747,11 @@ class World:
                                     **{k: v.get() for k, v in self._carried().items()}})
 
     @classmethod
-    def load(cls, path):
+    def load(cls, path, physics=None):
+        """physics (#451): physics settings over the saved ones, applied at the build (for switches compiled in, as rhc_top's)."""
         meta, arrays = savefile.read(path)
+        if physics:
+            meta['params'] = dict(meta.get('params') or {}); meta['params']['physics'] = dict(meta['params'].get('physics') or {}, **physics)
         if meta.get('gridHash') != gridmod.generator_hash() or meta.get('order') != gridmod.DEFAULT_ORDER:
             raise ValueError('save file was made with a different grid generator or cell order')
         extra = {k: arrays[k] for k in ('theta', 'Ts', 'q', 'ice') if k in arrays}

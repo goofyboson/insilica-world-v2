@@ -1139,3 +1139,60 @@ _F9 = tuple(x / 220.0 for x in (30.0, 30.0, 25.0, 25.0, 25.0, 25.0, 20.0, 20.0, 
 PRESETS['earth10h9'] = dict(PRESETS['earth10h'], build=lambda g: earth10h_n(g, 9, _F9), stress=[0.0] * (len(H2_STARS) + 1 + 9),
                             air=dict(PRESETS['earth10h']['air'], hybrid=dict(PRESETS['earth10h']['air']['hybrid'], n=9, frac=_F9),
                                      physics=dict(PRESETS['earth10h']['air']['physics'], theta_stars=list(H2_STARS) + [305.0] * 9)))
+
+
+# ---- V2-7c (#441): the hybrid ocean ----
+def woa_ocean(w):
+    """Start the ocean's layers from WOA23's annual 1991-2020 temperature and salinity (cache/woa23): each sea cell takes the nearest
+    1-degree column with water at the surface, each layer the mean over its depth range (deeper than the column's data, its deepest
+    value), on the layers' starting thicknesses; layer 0 (the surface) included; land cells keep their ground."""
+    import cupy as cp
+    import h5py
+    from .grid import CACHE_DIR
+    sea = w.sea
+    ft, fs = h5py.File(CACHE_DIR / 'woa23' / 'woa23_decav91C0_t00_01.nc', 'r'), h5py.File(CACHE_DIR / 'woa23' / 'woa23_decav91C0_s00_01.nc', 'r')
+    z = ft['depth'][:].astype(float)
+    T, S = ft['t_an'][0].astype(float), fs['s_an'][0].astype(float)              # (depth, lat, lon)
+    T[T > 1e3] = np.nan; S[S > 1e3] = np.nan
+    la, lo = np.radians(ft['lat'][:]), np.radians(ft['lon'][:])
+    LA, LO = np.meshgrid(la, lo, indexing='ij')
+    ok = np.isfinite(T[0]) & np.isfinite(S[0])
+    pts = np.stack([np.cos(LA) * np.cos(LO), np.cos(LA) * np.sin(LO), np.sin(LA)], -1)[ok]
+    g = w.grid
+    xyz = np.stack([np.cos(g.lat) * np.cos(g.lon), np.cos(g.lat) * np.sin(g.lon), np.sin(g.lat)], 1)
+    P = cp.asarray(pts)
+    near = np.concatenate([cp.asnumpy(cp.argmax(cp.asarray(xyz[a:a + 2048]) @ P.T, axis=1)) for a in range(0, g.N, 2048)])
+    cols_T, cols_S = T[:, ok][:, near], S[:, ok][:, near]                         # (depth, N)
+    for k in range(1, len(z)):                                                   # below the data: the deepest value
+        m = ~np.isfinite(cols_T[k]); cols_T[k, m] = cols_T[k - 1, m]
+        m = ~np.isfinite(cols_S[k]); cols_S[k, m] = cols_S[k - 1, m]
+    h = sea.h.get(); L = h.shape[0]
+    top = np.concatenate([np.zeros((1, g.N)), np.cumsum(h, 0)[:-1]]); bot = top + h
+    zz = np.concatenate([z, [z[-1] + 1e4]]); cT = np.concatenate([cols_T, cols_T[-1:]]); cS = np.concatenate([cols_S, cols_S[-1:]])
+    def mean(c, a, b):                                                           # the profile's mean over [a, b] (linear between levels)
+        out = np.zeros(g.N)
+        n = 64
+        for j in range(n):
+            d = a + (b - a) * (j + 0.5) / n
+            i = np.clip(np.searchsorted(zz, d) - 1, 0, len(zz) - 2)
+            f = np.clip((d - zz[i]) / (zz[i + 1] - zz[i]), 0, 1)
+            out += (c[i, np.arange(g.N)] * (1 - f) + c[i + 1, np.arange(g.N)] * f) / n
+        return out
+    land = w.land.get() > 0.5 if w.land is not None else np.zeros(g.N, bool)
+    Tn, Sn = sea.T.get(), sea.S.get()
+    for k in range(L):
+        Tn[k, ~land] = mean(cT, top[k], bot[k])[~land] + 273.15
+        Sn[k, ~land] = mean(cS, top[k], bot[k])[~land]
+    sea.T[...] = cp.asarray(Tn); sea.S[...] = cp.asarray(Sn)
+
+
+# the hybrid ocean's layers: ten fixed in the top 230 m (10 m at the surface to 45 m), six moving below, and the abyss
+HZ_FIX = (10.0, 10.0, 10.0, 15.0, 15.0, 20.0, 25.0, 30.0, 40.0, 55.0)
+HZ_MOVE = (150.0, 200.0, 300.0, 400.0, 600.0, 800.0)
+# V2-7c (#441, trial): earth10h over the hybrid ocean, started from WOA23; the currents from each layer's own density (eos_currents),
+# fresh water with its volume (fw_local), mixing along the layers (kappa_h), the interior's diffusion 1e-5 m^2/s (Ledwell et al. 1993);
+# the layers' g' (used only for the fast mode's estimate) 0.004
+PRESETS['earth10hz'] = dict(PRESETS['earth10h'], ocean_init=woa_ocean,
+                            ocean=dict(PRESETS['earth10h']['ocean'], zfix=HZ_FIX, h_layers=HZ_FIX + HZ_MOVE, gprime=(0.004,) * (len(HZ_FIX) + len(HZ_MOVE)),
+                                       kv=1e-5, hml0=50.0, hml_min=10.0, hmin=1.0, shelf=2.0, eos_currents=1.0, fw_local=1.0, kappa_h=1000.0,
+                                       kappa_d=0.0, dwf=0.0, det_class=0.0, reach=0.0, h_ent=0.0, ri_b=0.0, ek_depth=0.0))

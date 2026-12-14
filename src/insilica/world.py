@@ -241,6 +241,8 @@ class World:
             if self.sea.soil is not None:                    # (#218) the land column's temperatures
                 self.oTg = self.sea.Tg
                 self.STATE = self.STATE + ('oTg',)
+            if spec.get('ocean_init') is not None and extra.get('ocean') is None:   # (#441) the layers' water from observations
+                spec['ocean_init'](self)
             self._sync_sea()
         # a planet's ground without an ocean (V2-7, #238; Mars): its albedo map, and a column under the skin from its thermal inertia
         self.ground = None
@@ -429,6 +431,8 @@ class World:
                                      gx=self.gx if self.gas_on else None)
             if rec:
                 rec.pre_column()
+            if self.sea is not None:                             # (#441) the hybrid ocean's block takes layer 0's change
+                self.sea.mark_T()
             self.physics.column(self.h, self.theta, self.Ts, self.u, self.time, self.dt,
                                 q=self.q if self.moist else None, ice=self.ice if self.moist else None,
                                 cap=self.sea.cap if self.sea is not None else self.cap,
@@ -718,7 +722,7 @@ class World:
             if ph.lw is not None: out['c_radf'], out['c_sub'] = ph.lw.radf, ph.lw.sub
             if getattr(ph, 'sw', None) is not None and getattr(ph.sw, 'swf', None) is not None: out['c_swf'] = ph.sw.swf
         # the ocean's air-flux accumulators between its mixing steps, and the ice the last step saw
-        for nm in ('fw_acc', 'q_acc', 'sun_acc', 'tau_acc', 'ice_prev', 'qocean', 'qsw', 'diss'):
+        for nm in ('fw_acc', 'q_acc', 'sun_acc', 'tau_acc', 'ice_prev', 'qocean', 'qsw', 'diss', 'hml'):   # (#441: the hybrid's mixed-layer depth)
             v = getattr(self.sea, nm, None) if self.sea is not None else None
             if isinstance(v, cp.ndarray): out[f'c_sea_{nm}'] = v
         v = getattr(getattr(self, 'routing', None), 'ice_prev', None)

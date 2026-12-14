@@ -5,7 +5,7 @@
 // same grid as the air (layer-major arrays, one thread per cell or edge).
 
 typedef REAL real;
-#define LMAX 8
+#define LMAX 20
 
 #define LOOP1(i, n) const int i = blockIdx.x * blockDim.x + threadIdx.x; if (i >= (n)) return;
 
@@ -599,4 +599,180 @@ extern "C" __global__ void ek_spread(int N, int E, int L, const real* h, real* u
     *pu = un; z += take;
   }
   if (diss) diss[e] += rho_w * (ke0 - ke1);
+}
+
+// ---- V2-7c (#441): the hybrid ocean. The top K layers keep fixed thicknesses zfix (m; scaled down where the sea is shallower than
+// their sum plus the layers below at their floor), the layers below move with the water (their own density, eos_currents). The mixed
+// layer is no longer layer 0 but a depth hml (m) over the fixed layers: its block, the layers whose middle lies above hml (at least
+// layer 0), shares one temperature and salinity, and the air heats the whole block. ----
+
+// The block: the number of layers whose middle lies above hml (at least 1), and their thickness.
+__device__ __forceinline__ int hy_block(int N, int L, int i, const real* h, real hml, real* Hb) {
+  real z = 0; int nb = 0; *Hb = 0;
+  for (int k = 0; k < L - 1; k++) {
+    const real hk = h[(size_t)k * N + i];
+    if (k > 0 && z + (real)0.5 * hk > hml) break;
+    z += hk; *Hb += hk; nb++;
+  }
+  if (nb == 0) { nb = 1; *Hb = h[i]; }
+  return nb;
+}
+
+// Regrid (every ocean step, after the layers moved): wx (L-1 rows, m, positive up) restoring the fixed layers' thicknesses, the water
+// taken from or given to the first moving layer, and through it from the next when it would fall below its floor.
+extern "C" __global__ void ocn_regrid(int N, int L, int K, const real* h, const real* zfix, real hmin, const real* land, real* wx) {
+  LOOP1(i, N)
+  for (int k = 0; k < L - 1; k++) wx[(size_t)k * N + i] = 0;
+  if (land && land[i] > (real)0.5) return;
+  real D = 0, Z = 0;
+  for (int k = 0; k < L; k++) D += h[(size_t)k * N + i];
+  for (int k = 0; k < K; k++) Z += zfix[k];
+  const real room = D - (L - K) * hmin;                         // what the fixed layers may hold, the rest at their floor
+  const real s = room < Z ? fmax(room, K * hmin) / Z : (real)1;
+  real F = 0;                                                    // the water passing up into layer k across its base
+  for (int k = 0; k < K; k++) {
+    F = s * zfix[k] - h[(size_t)k * N + i] + F;
+    wx[(size_t)k * N + i] = F;
+  }
+  // the moving layers below give what the fixed ones need, each down to its floor, the rest passing up through them
+  for (int k = K; k < L - 1 && F > 0; k++) {
+    const real avail = h[(size_t)k * N + i] - hmin;
+    if (avail >= F) break;
+    F -= fmax(avail, (real)0);
+    wx[(size_t)k * N + i] = F;
+  }
+}
+
+// The block's heat capacity for the air's surface physics (rho c_w times its thickness); land's stays (as ocn_cap).
+extern "C" __global__ void ocn_hcap(int N, int L, const real* h, const real* hml, real rho_cw, real* cap, const real* land, real c_land) {
+  LOOP1(i, N)
+  if (land && land[i] > (real)0.5) { cap[i] = cap[i] > 0 ? cap[i] : c_land; return; }
+  real Hb; hy_block(N, L, i, h, hml[i], &Hb);
+  cap[i] = rho_cw * Hb;
+}
+
+// Every air step, after the air's surface physics changed layer 0's temperature by dT0 on the block's capacity cap: the rest of the
+// block takes the same heat per kilogram (exact: cap dT0 in all), then the sunlight passing the block's base heats the layers below
+// (moved from the block, as ocn_pen), and the mixing's sums (as ocn_pen).
+extern "C" __global__ void ocn_hspread(int N, int L, const real* h, real* T, const real* T0m, const real* hml, const real* cap,
+                                       const real* qocean, const real* qsw, real rho_cw, real R, real z1, real z2, real dt,
+                                       real* qns_acc, real* sun_acc, const real* land) {
+  LOOP1(i, N)
+  if (land && land[i] > (real)0.5) return;
+  qns_acc[i] += (qocean[i] - qsw[i]) * dt;
+  sun_acc[i] += qsw[i] * dt;
+  real Hb; const int nb = hy_block(N, L, i, h, hml[i], &Hb);
+  const real dT0 = T[i] - T0m[i], H1 = Hb - h[i];
+  if (nb > 1 && H1 > 0) {
+    const real d = dT0 * (cap[i] / rho_cw - h[i]) / H1;
+    for (int k = 1; k < nb; k++) T[(size_t)k * N + i] += d;
+  }
+  real f = sun_f(Hb, R, z1, z2);
+  const real pen = qsw[i] * f;
+  for (int k = 0; k < nb; k++) T[(size_t)k * N + i] -= pen * dt / (rho_cw * Hb);
+  real z = Hb;
+  for (int k = nb; k < L; k++) {
+    const real hk = h[(size_t)k * N + i];
+    z += hk;
+    const real fb = k < L - 1 ? sun_f(z, R, z1, z2) : (real)0;
+    T[(size_t)k * N + i] += qsw[i] * (f - fb) * dt / (rho_cw * hk);
+    f = fb;
+  }
+}
+
+// The mixed layer over the mixing interval (as ocn_column's Kraus-Turner energetics, decisions #66-#74, on the depth hml): convective
+// adjustment; the turbulent energy at depth hml deepens it at P / (hml db) (db the jump to the layer below the block) or shoals it to
+// the Monin-Obukhov depth; the water down to the new depth mixed into one (the layer it ends in, by its share above); then the
+// interior's diffusion kv (m^2/s) across every interface below the block, implicit.
+extern "C" __global__ void ocn_hmix(int N, int L, const real* h, real* T, real* S, real* hml, const real* taum, const real* qns,
+                                    const real* qfw, const real* qsun, real grav, real alpha, real alpha2, real beta, real S_ref,
+                                    real alpha_ref, real rho_w, real cw, real m_kt, real n_kt, real hml_min, real hmax, real dTmin,
+                                    real R, real z1, real z2, real dt, real kv, const real* land) {
+  LOOP1(i, N)
+  if (land && land[i] > (real)0.5) return;
+  const Eos q = {grav, alpha, alpha2, beta};
+  adjust(N, L, i, h, T, S, q);
+  real D = 0;
+  for (int k = 0; k < L; k++) D += h[(size_t)k * N + i];
+  real Hb; const int nb = hy_block(N, L, i, h, hml[i], &Hb);
+  const real h0 = fmax(hml[i], h[i]);
+  const real T0 = T[i], S0 = S[i];
+  const int kb = nb < L ? nb : L - 1;
+  const real us = sqrt(taum[i] / rho_w), us3 = us * us * us;
+  const real ga = grav * expand(T0, q);
+  const real Bns = ga * qns[i] / (rho_w * cw) + grav * beta * S_ref * qfw[i] / rho_w, Bsw = ga * qsun[i] / (rho_w * cw);
+  const real P = kt_energy(h0, us3, kt_buoy(h0, Bns, Bsw, R, z1, z2), m_kt, n_kt);
+  const real db = buoy(T0, S0, q) - buoy(T[(size_t)kb * N + i], S[(size_t)kb * N + i], q);
+  real hn = h0;
+  if (P > 0) {
+    if (db > grav * alpha_ref * dTmin) hn = h0 + P / (h0 * db) * dt;
+    else hn = fmax(h0, Hb + h[(size_t)kb * N + i]);               // no jump below: that layer is mixed already, the block takes it
+  } else {
+    real lo = hml_min, hi = h0;
+    if (kt_energy(lo, us3, kt_buoy(lo, Bns, Bsw, R, z1, z2), m_kt, n_kt) > 0)
+      for (int it = 0; it < 50; it++) {
+        const real mid = (real)0.5 * (lo + hi);
+        if (kt_energy(mid, us3, kt_buoy(mid, Bns, Bsw, R, z1, z2), m_kt, n_kt) > 0) lo = mid; else hi = mid;
+      }
+    hn = lo;
+  }
+  hn = fmin(fmax(hn, hml_min), fmin(hmax, D - h[(size_t)(L - 1) * N + i]));
+  hml[i] = hn;
+  // mix the water down to hn: whole layers, and the share of the layer it ends in
+  real z = 0, ht = 0, Tt = 0, St = 0, fl[LMAX];
+  for (int k = 0; k < L; k++) {
+    const real hk = h[(size_t)k * N + i];
+    const real f = fmin((real)1, fmax((real)0, (hn - z) / hk));
+    fl[k] = k == 0 ? (real)1 : f;
+    ht += fl[k] * hk; Tt += fl[k] * hk * T[(size_t)k * N + i]; St += fl[k] * hk * S[(size_t)k * N + i];
+    z += hk;
+  }
+  Tt /= ht; St /= ht;
+  for (int k = 0; k < L; k++) {
+    if (!(fl[k] > 0)) continue;
+    const size_t o = (size_t)k * N + i;
+    T[o] += fl[k] * (Tt - T[o]); S[o] += fl[k] * (St - S[o]);
+  }
+  // the interior's diffusion (kv) across the interfaces below the mixed block, implicit (Thomas)
+  if (kv > 0) {
+    real a[LMAX], b[LMAX], c[LMAX], dT[LMAX], dS[LMAX];
+    int k0 = 0; z = 0;
+    for (int k = 0; k < L; k++) { const real hk = h[(size_t)k * N + i]; if (z + (real)0.5 * hk <= hn) k0 = k; z += hk; }
+    const int n = L - k0;
+    if (n >= 2) {
+      for (int j = 0; j < n; j++) {
+        const int k = k0 + j; const real hk = h[(size_t)k * N + i];
+        const real gu = j > 0 ? kv * dt / ((real)0.5 * (hk + h[(size_t)(k - 1) * N + i])) : (real)0;
+        const real gd = j < n - 1 ? kv * dt / ((real)0.5 * (hk + h[(size_t)(k + 1) * N + i])) : (real)0;
+        a[j] = -gu; c[j] = -gd; b[j] = hk + gu + gd;
+        dT[j] = hk * T[(size_t)k * N + i]; dS[j] = hk * S[(size_t)k * N + i];
+      }
+      for (int j = 1; j < n; j++) { const real m = a[j] / b[j - 1]; b[j] -= m * c[j - 1]; dT[j] -= m * dT[j - 1]; dS[j] -= m * dS[j - 1]; }
+      dT[n - 1] /= b[n - 1]; dS[n - 1] /= b[n - 1];
+      for (int j = n - 2; j >= 0; j--) { dT[j] = (dT[j] - c[j] * dT[j + 1]) / b[j]; dS[j] = (dS[j] - c[j] * dS[j + 1]) / b[j]; }
+      for (int j = 0; j < n; j++) { T[(size_t)(k0 + j) * N + i] = dT[j]; S[(size_t)(k0 + j) * N + i] = dS[j]; }
+    }
+  }
+}
+
+// The mixed layer's momentum (every ocean step): at each edge the layers within the mixed depth there (the mean of its two cells'
+// hml, by the layers' middles at the edge) share one velocity, thickness-weighted (momentum exact; the kinetic energy it removes to
+// diss, J/m^2, for the air's heat as the stress's).
+extern "C" __global__ void ocn_umix(int N, int E, int L, const real* h, real* u, const real* hml, const int* eI, const int* eJ,
+                                    const real* wall, real rho_w, real* diss) {
+  LOOP1(e, E)
+  if (wall && !(wall[e] > 0)) return;
+  const int a = eI[e], b = eJ[e];
+  const real hm = (real)0.5 * (hml[a] + hml[b]);
+  real z = 0, H = 0, M = 0, K0 = 0; int nb = 0;
+  for (int k = 0; k < L - 1; k++) {
+    const real he = (real)0.5 * (h[(size_t)k * N + a] + h[(size_t)k * N + b]);
+    if (k > 0 && z + (real)0.5 * he > hm) break;
+    const real uk = u[(size_t)k * E + e];
+    H += he; M += he * uk; K0 += he * uk * uk; z += he; nb++;
+  }
+  if (nb < 2) return;
+  const real um = M / H;
+  for (int k = 0; k < nb; k++) u[(size_t)k * E + e] = um;
+  if (diss) diss[e] += (real)0.5 * rho_w * (K0 - H * um * um);
 }

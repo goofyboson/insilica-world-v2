@@ -33,7 +33,9 @@ OCEAN = dict(depth=4000.0, h_mixed=100.0, h_thermo=600.0, T_thermo=293.15, T_dee
              hmin=10.0, hmax=1000.0, dTmin=0.1, m_kt=0.5, n_kt=0.2, visc4_U=0.5, bottom_stress=2.5e-4,
              interface_stress=5.0e-4, thin=2.0, walls=(), sw_R=0.58, sw_z1=0.35, sw_z2=23.0, land_drag=1.0, bed=None, bed_min=50.0, shelf=50.0, h_layers=None,
              kappa_d=0.0, dwf=0.0, kappa_h=0.0, fw_local=0.0, eos_currents=0.0, interface_cd=0.0, ri_b=0.0, T_classes=None, classes_top=1.0, reach=0.0, h_ent=0.0, shelf_bed=0.0,
-             ice_drift=0.0, ice_turn=25.0, ice_hmax=4.0, sw_up=0.0, det_class=0.0, S_classes=None, ek_depth=0.0)   # crossing the interior interfaces (V2-6d, #163: mixing m2/s, deep-water formation), mixing along the layers (#164, m2/s), fresh water with its volume (#165); sea-ice drift (V2-6e, #185: the wind's share, its turn in degrees, the thickness that stops convergence in m); all off
+             ice_drift=0.0, ice_turn=25.0, ice_hmax=4.0, sw_up=0.0, det_class=0.0, S_classes=None, ek_depth=0.0,
+             zfix=None, kv=0.0, hml0=50.0, hml_min=10.0, regrid_mix=0.0)   # (V2-7c, #441) the hybrid ocean: the top layers' fixed thicknesses (m; None: off), the interior's
+             # vertical diffusivity (m^2/s), the mixed layer's starting depth and its least (m)   # crossing the interior interfaces (V2-6d, #163: mixing m2/s, deep-water formation), mixing along the layers (#164, m2/s), fresh water with its volume (#165); sea-ice drift (V2-6e, #185: the wind's share, its turn in degrees, the thickness that stops convergence in m); all off
 
 
 def wall_mask(g, walls):
@@ -85,7 +87,7 @@ class Ocean:
             m[(land[g.eI] > 0.5) | (land[g.eJ] > 0.5)] = 0.0
             self.wall = m
             self.land = cp.asarray(np.asarray(land, dtype=float))
-        assert L <= 8, "ocean.cu holds at most 8 layers (its LMAX)"
+        assert L <= 20, "ocean.cu holds at most 20 layers (its LMAX)"
         self.core = Layers(dg, L, b=self.b, grav=grav, gprime=list(c['gprime']), stress=[0.0] * (L - 1) + [c['bottom_stress']], nu4=nu4,
                            floor=c['hmin'], vmix=c['interface_stress'], vmix_cd=c['interface_cd'], thin=c['thin'], wall=self.wall, shelf=c['shelf'] if c['bed'] is not None else 0.0,
                            shelf_bed=c['shelf_bed'] > 0)
@@ -144,7 +146,13 @@ class Ocean:
         k = lambda n: dg.kernel(n, 'ocean.cu')
         self.k = {n: k(n) for n in ('couple_stress', 'ek_spread', 'ocn_column', 'ocn_cap', 'ocn_overturn', 'ocn_pen', 'ocn_fresh', 'ocn_xch_salt',
                                     'ocn_heat', 'ocn_ground', 'land_column', 'ocn_diffuse', 'ocn_sigma', 'ocn_classes', 'ocn_subduct',
-                                    'ice_flux', 'ice_limit', 'ice_move')}
+                                    'ice_flux', 'ice_limit', 'ice_move', 'ocn_regrid', 'ocn_hcap', 'ocn_hspread', 'ocn_hmix', 'ocn_umix')}
+        # (V2-7c, #441) the hybrid ocean: the fixed layers, the mixed layer's depth, layer 0's temperature before the air's step
+        self.K = len(c['zfix']) if c['zfix'] else 0
+        if self.K:
+            assert self.K < L - 1, 'the fixed layers need moving layers under them'
+            self.zfix = cp.asarray(np.asarray(c['zfix'], dtype=float))
+            self.hml, self.T0m = cp.full(N, float(c['hml0'])), cp.zeros(N)
         self._iF = None
         if c['ice_drift'] > 0:
             self.enable_ice_drift(c['ice_drift'])
@@ -190,6 +198,10 @@ class Ocean:
 
     def update_cap(self):
         g = self.dg
+        if self.K:
+            self.k['ocn_hcap'](*grid_dims(g.N), (np.int32(g.N), np.int32(self.L), self.h, self.hml, g.dtype.type(self.cfg['rho'] * self.cfg['cw']),
+                                                 self.cap, self._land(), g.dtype.type(self.c_land)))
+            return
         self.k['ocn_cap'](*grid_dims(g.N), (np.int32(g.N), self.h, g.dtype.type(self.cfg['rho'] * self.cfg['cw']), self.cap, self._land(),
                                             g.dtype.type(self.c_land)))
 
@@ -202,6 +214,10 @@ class Ocean:
                                                   g.eI, g.eJ, R(c), R(self.cfg['rho']), R(dt), self.diss, self.tau_acc,
                                                   self.core.wall if self.core.wall is not None else NULL, R(self.cfg['land_drag']),
                                                   cd if cd is not None else NULL))
+        if self.K:                                             # (#441) the stress spread through the mixed layer's layers at once
+            self.k['ocn_umix'](*grid_dims(g.E), (i32(g.N), i32(g.E), i32(self.L), self.h, self.u, self.hml, g.eI, g.eJ,
+                                                 self.core.wall if self.core.wall is not None else NULL, R(self.cfg['rho']), self.diss))
+            return
         self.spread(self.diss)
 
     def spread(self, diss):
@@ -212,6 +228,11 @@ class Ocean:
         g, i32, R = self.dg, np.int32, self.dg.dtype.type
         self.k['ek_spread'](*grid_dims(g.E), (i32(g.N), i32(g.E), i32(self.L), self.h, self.u, self._u0b, g.eI, g.eJ, R(self.cfg['ek_depth']),
                                               R(self.cfg['rho']), self.core.wall if self.core.wall is not None else NULL, diss if diss is not None else NULL))
+
+    def mark_T(self):
+        """(#441) Remember layer 0's temperature before the air's surface physics (the hybrid's block takes its change)."""
+        if self.K:
+            cp.copyto(self.T0m, self.T[0])
 
     def mark(self):
         """(#200) Remember the mixed layer's velocity before a stress (for spread)."""
@@ -234,6 +255,11 @@ class Ocean:
             self.k['ocn_fresh'](*grid_dims(g.N), (np.int32(g.N), self.h, self.S, evap, rain, ice, self.ice_prev, R(c['S_ref']),
                                                  R(c['rho']), R(dt), self.fw_acc, self._land(), mouth if mouth is not None else NULL, R(c['fw_local']),
                                                  self.h, self.M, g.areaCell))
+        if self.K:
+            self.k['ocn_hspread'](*grid_dims(g.N), (np.int32(g.N), np.int32(self.L), self.h, self.T, self.T0m, self.hml, self.cap, self.qocean,
+                                                   self.qsw, R(c['rho'] * c['cw']), R(c['sw_R']), R(c['sw_z1']), R(c['sw_z2']), R(dt),
+                                                   self.q_acc, self.sun_acc, self._land()))
+            return
         self.k['ocn_pen'](*grid_dims(g.N), (np.int32(g.N), np.int32(self.L), self.h, self.T, self.qocean, self.qsw, R(c['rho'] * c['cw']),
                                            R(c['sw_R']), R(c['sw_z1']), R(c['sw_z2']), R(dt), self.q_acc, self.sun_acc, self._land(),
                                            self.wx if c['sw_up'] > 0 else NULL))
@@ -253,6 +279,10 @@ class Ocean:
         if self.conv is not None:
             self._heat(1.0)
         cp.copyto(self.M, self._M1)
+        if self.K and (mix or not c['regrid_mix'] > 0):        # (#441) the fixed layers back to their thicknesses (regrid_mix: on the mixing step only)
+            self.k['ocn_regrid'](*grid_dims(g.N), (i32(g.N), i32(self.L), i32(self.K), self.h, self.zfix, R(c['hmin']), self._land(), self.wx))
+            self.k['ocn_xch_salt'](*grid_dims(g.N), (i32(g.N), i32(self.L), self.wx, self.h, self.S, i32(1)))
+            self.core.exchange(self.wx, self.h, self.u, self.M, self.T, seq=True)
         self.update_cap()
         if not mix:
             return
@@ -273,6 +303,17 @@ class Ocean:
         if self.shear is not None:
             cp.subtract(self.u[0], self.u[1], out=self._du)
             self.k['cell_speed'](*grid_dims(g.N), (i32(g.N), self._du, g.cellEdge, g.le, g.de, g.areaCell, self.shear))
+        if self.K:                                             # (#441) the hybrid's mixed layer over its layers
+            self.k['ocn_hmix'](*grid_dims(g.N), (i32(g.N), i32(self.L), self.h, self.T, self.S, self.hml, self.taum, self.q_acc, self.fw_acc,
+                                                 self.sun_acc) + self.eos() + (R(c['S_ref']), R(ALPHA_REF), R(c['rho']), R(c['cw']),
+                                                 R(c['m_kt']), R(c['n_kt']), R(c['hml_min']), R(c['hmax']), R(c['dTmin']), R(c['sw_R']),
+                                                 R(c['sw_z1']), R(c['sw_z2']), R(dt), R(c['kv']), self._land()))
+            self.tau_acc.fill(0)
+            self.q_acc.fill(0)
+            self.sun_acc.fill(0)
+            self.fw_acc.fill(0)
+            self.update_cap()
+            return
         self.k['ocn_column'](*grid_dims(g.N), (i32(g.N), i32(self.L), self.h, self.T, self.S, self.taum, self.q_acc, self.fw_acc,
                                                self.sun_acc) + self.eos() + (R(c['S_ref']), R(ALPHA_REF), R(c['rho']), R(c['cw']),
                                                R(c['m_kt']), R(c['n_kt']), R(c['hmin']), R(c['hmax']), R(c['dTmin']), R(c['sw_R']),

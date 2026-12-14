@@ -1196,3 +1196,37 @@ PRESETS['earth10hz'] = dict(PRESETS['earth10h'], ocean_init=woa_ocean,
                             ocean=dict(PRESETS['earth10h']['ocean'], zfix=HZ_FIX, h_layers=HZ_FIX + HZ_MOVE, gprime=(0.004,) * (len(HZ_FIX) + len(HZ_MOVE)),
                                        kv=1e-5, hml0=50.0, hml_min=10.0, hmin=1.0, shelf=2.0, eos_currents=1.0, fw_local=1.0, kappa_h=1000.0,
                                        kappa_d=0.0, dwf=0.0, det_class=0.0, reach=0.0, h_ent=0.0, ri_b=0.0, ek_depth=0.0))
+# (#441, trial) the moving layers and the abyss as density classes at their WOA23 start's volume means (water joining the class of its
+# density, #169's sorting from layer 10), the first moving layer's lighter water passing up into the fixed layers (iso_top)
+HZ_ISO_T = tuple(273.15 + t for t in (10.05, 7.79, 5.79, 4.18, 3.00, 2.15, 1.53))
+HZ_ISO_S = (34.839, 34.684, 34.595, 34.618, 34.698, 34.733, 34.732)
+PRESETS['earth10hzc'] = dict(PRESETS['earth10hz'], ocean=dict(PRESETS['earth10hz']['ocean'], iso_T=HZ_ISO_T, iso_S=HZ_ISO_S, iso_top=1.0))
+
+
+# V2-7c (#442): the air's free troposphere resolved: the terrain-following zone deepened from the column's lowest 22% of its mass to
+# HD_TOP, in HD_N layers (top to bottom, ~600 hPa at 1000 hPa: 60 hPa aloft to 20 hPa at the ground); earth10h's theta layers above it
+HD_N, HD_TOP = 14, 0.6
+HD_FRAC = tuple(x / 600.0 for x in (60.0, 60.0, 55.0, 55.0, 50.0, 50.0, 45.0, 45.0, 40.0, 40.0, 35.0, 25.0, 20.0, 20.0))
+
+
+def earth10h_z(g, n=HD_N, frac=HD_FRAC, top=HD_TOP):
+    """earth10h's start with its terrain-following zone n layers of shares frac over the column's lowest `top` of its mass."""
+    global HYB_TOP, H4_N, H4_FRAC
+    keep = HYB_TOP, H4_N, H4_FRAC
+    HYB_TOP, H4_N, H4_FRAC = top, n, tuple(frac)
+    try:
+        return earth10h(g, fine=True)
+    finally:
+        HYB_TOP, H4_N, H4_FRAC = keep
+
+
+def _deep_air(base, n=HD_N, frac=HD_FRAC, top=HD_TOP):
+    """A preset `base` (an earth10h) with the deep zone's start, hybrid settings, theta* list and stresses."""
+    air = base['air']
+    return dict(base, build=lambda g: earth10h_z(g, n, frac, top), stress=[0.0] * (len(H4_STARS) + 1 + n),
+                air=dict(air, hybrid=dict(air['hybrid'], n=n, frac=tuple(frac), top=top),
+                         physics=dict(air['physics'], theta_stars=list(H4_STARS) + [305.0] * n)))
+
+
+PRESETS['earth10hd'] = _deep_air(PRESETS['earth10h'])                  # (#442, trial) 23 air layers over the 3-layer ocean
+PRESETS['earth10hdz'] = _deep_air(PRESETS['earth10hz'])                # (#442, trial) 23 air layers over the hybrid ocean

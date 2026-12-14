@@ -21,6 +21,9 @@ typedef REAL real;
 #define LMAX 8
 #endif
 #define PI_ 3.14159265358979323846
+#ifndef LWCHUNK
+#define LWCHUNK 100000
+#endif
 // Mixed precision (SPEC #106): these transcendentals in 32-bit, all sums, the state and the energy ledger in 64-bit.
 // Kept 64-bit: layer_exner (its p x - pt xt cancels for thin layers) and the edge shape's expm1/log1p (arguments to ±700).
 #if defined(MIXED)
@@ -3355,6 +3358,11 @@ extern "C" __global__ void lw_column(int N, int L_in, const real* par, int NG, c
   __syncthreads();
   const int NS = NSUB * L;
   const int RW = L + 1, E0 = 3 * RW + 3, rows = E0 + 6 * L;
+  // (#442) the rows in passes of LWCHUNK (a block's shared memory holds ~170 rows of 144): each pass the g-points' work again, its
+  // rows kept; one pass when they fit (as before)
+  for (int rlo = 0; rlo < rows; rlo += LWCHUNK) {
+  const int rhi = rlo + LWCHUNK < rows ? rlo + LWCHUNK : rows;
+  #define RED(r_, v_) { const int rr_ = (r_); if (rr_ >= rlo && rr_ < rhi) red[rr_ - rlo][g] = (v_); }
   if (g < NG) {
     // the g-point's optical depth per sub-level: bilinear in (log p, T) of each component's log k
     fast tau[NSMAX];
@@ -3388,7 +3396,7 @@ extern "C" __global__ void lw_column(int N, int L_in, const real* par, int NG, c
     // down from the top; a layer's cloud fills the same share of every one of its sub-levels (overlapped within the layer,
     // at random between layers), so the clear and the cloudy part pass the layer separately and mix at its lower edge
     fast I = 0, Icl = 0;
-    red[RW][g] = 0;
+    RED(RW, 0);
     for (int k = 0; k < L; k++) {
       const fast f = sfc[k * NSUB];
       fast Ic = I, Id = I;
@@ -3398,17 +3406,17 @@ extern "C" __global__ void lw_column(int N, int L_in, const real* par, int NG, c
         if (refl > 0) Icl = lw_through(Icl, tau[s], Bb, Bt);
         if (f > 0) Id = lw_through(Id, tau[s] + stc[s] / (fast)1.66, Bb, Bt);
         // the levels below the layer's top sub-level and above its bottom one (the edges' own heating, for the crossing)
-        if (s == k * NSUB) red[E0 + 6 * k + 1][g] = PIf * (f > 0 ? (1 - f) * Ic + f * Id : Ic);
-        if (s == (k + 1) * NSUB - 2) red[E0 + 6 * k + 4][g] = PIf * (f > 0 ? (1 - f) * Ic + f * Id : Ic);
+        if (s == k * NSUB) RED(E0 + 6 * k + 1, PIf * (f > 0 ? (1 - f) * Ic + f * Id : Ic));
+        if (s == (k + 1) * NSUB - 2) RED(E0 + 6 * k + 4, PIf * (f > 0 ? (1 - f) * Ic + f * Id : Ic));
       }
       I = f > 0 ? (1 - f) * Ic + f * Id : Ic;
-      red[RW + k + 1][g] = PIf * I;
+      RED(RW + k + 1, PIf * I);
     }
     // up: the air's emission over a surface emitting nothing, the surface's transmission, and both in clear sky
     const fast Bs = Bof((fast)Ts[i]);
     // (lw_refl: the surface reflects 1 - eps_s of what reaches it, carried up like the air's emission; Kirchhoff, #175)
     fast Iu = refl * I, tr = 1, Iuc = refl * Icl, trc = 1;
-    red[L][g] = PIf * Iu; red[2 * RW + L][g] = Bs;
+    RED(L, PIf * Iu); RED(2 * RW + L, Bs);
     for (int k = L - 1; k >= 0; k--) {
       const fast f = sfc[k * NSUB];
       fast Ic = Iu, Id = Iu, tc = tr, td = tr;
@@ -3425,28 +3433,30 @@ extern "C" __global__ void lw_column(int N, int L_in, const real* par, int NG, c
         }
         const int e = s == (k + 1) * NSUB - 1 ? 3 : (s == k * NSUB + 1 ? 0 : -1);
         if (e >= 0) {
-          red[E0 + 6 * k + e][g] = PIf * (f > 0 ? (1 - f) * Ic + f * Id : Ic);
-          red[E0 + 6 * k + e + 2][g] = (f > 0 ? (1 - f) * tc + f * td : tc) * Bs;
+          RED(E0 + 6 * k + e, PIf * (f > 0 ? (1 - f) * Ic + f * Id : Ic));
+          RED(E0 + 6 * k + e + 2, (f > 0 ? (1 - f) * tc + f * td : tc) * Bs);
         }
       }
       Iu = f > 0 ? (1 - f) * Ic + f * Id : Ic;
       tr = f > 0 ? (1 - f) * tc + f * td : tc;
-      red[k][g] = PIf * Iu; red[2 * RW + k][g] = tr * Bs;
+      RED(k, PIf * Iu); RED(2 * RW + k, tr * Bs);
     }
-    red[3 * RW][g] = PIf * Iuc; red[3 * RW + 1][g] = trc * Bs; red[3 * RW + 2][g] = Bs;
+    RED(3 * RW, PIf * Iuc); RED(3 * RW + 1, trc * Bs); RED(3 * RW + 2, Bs);
   }
   __syncthreads();
-  if (g < rows) {                                 // sums over the g-points in a fixed order
+  for (int r = rlo + g; r < rhi; r += blockDim.x) {   // sums over the g-points in a fixed order
     real sum = 0;
-    for (int j = 0; j < NG; j++) sum += (real)red[g][j];
-    sums[g] = sum;
+    for (int j = 0; j < NG; j++) sum += (real)red[r - rlo][j];
+    sums[r] = sum;
   }
   __syncthreads();
-  if (g < rows) {
+  #undef RED
+  }
+  for (int r = g; r < rows; r += blockDim.x) {
     const real Bsum = sums[3 * RW + 2];
-    real v = sums[g];
-    if ((g >= 2 * RW && g < 3 * RW) || g == 3 * RW + 1 || (g >= E0 && (g - E0) % 3 == 2)) v /= Bsum;   // shares of the surface's emission
-    radf[(size_t)g * N + i] = v;
+    real v = sums[r];
+    if ((r >= 2 * RW && r < 3 * RW) || r == 3 * RW + 1 || (r >= E0 && (r - E0) % 3 == 2)) v /= Bsum;   // shares of the surface's emission
+    radf[(size_t)r * N + i] = v;
   }
 }
 

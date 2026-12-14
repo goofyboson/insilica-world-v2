@@ -296,7 +296,7 @@ __device__ __forceinline__ real temp_of(real B, real S, const Eos& q) {     // T
   if (disc < 0) return (real)-1;
   return (real)273.15 + (-q.a + sqrt(disc)) / q.a2;
 }
-extern "C" __global__ void ocn_classes(int N, int L, const real* h, const real* T, const real* S, const real* Tc, real grav,
+extern "C" __global__ void ocn_classes(int N, int L, int k1, const real* h, const real* T, const real* S, const real* Tc, real grav,
                                        real alpha, real alpha2, real beta, real S_ref, real hmin, real Tmin, const real* land,
                                        real* wx, real* Tn, real* Sn, real top, const real* Sc) {
   LOOP1(i, N)
@@ -310,21 +310,21 @@ extern "C" __global__ void ocn_classes(int N, int L, const real* h, const real* 
   for (int k = 0; k < L; k++) {
     const size_t o = (size_t)k * N + i;
     hk[k] = h[o]; Hk[k] = h[o] * T[o]; Sk[k] = h[o] * S[o]; up[k] = 0; dn[k] = 0;
-    Bc[k] = k > 0 ? buoy(Tc[k], Sc ? Sc[k] : S_ref, q) : (real)0;   // (#198) each class's own salinity, when given
+    Bc[k] = k >= k1 ? buoy(Tc[k], Sc ? Sc[k] : S_ref, q) : (real)0;   // (#198) each class's own salinity, when given; (#441) classes from layer k1
   }
   real gH[LMAX], gS[LMAX], gh[LMAX];                             // what each layer receives
   for (int k = 0; k < L; k++) { gH[k] = 0; gS[k] = 0; gh[k] = 0; }
   real keepT[LMAX];
   for (int k = 0; k < L; k++) keepT[k] = T[(size_t)k * N + i];
-  for (int k = 1; k < L; k++) {
+  for (int k = k1; k < L; k++) {
     const size_t o = (size_t)k * N + i;
     const real Tk = T[o], Sl = S[o], b = buoy(Tk, Sl, q), room = hk[k] - hmin;
     if (room <= 0) continue;
     int to = -1;
     real Bd = 0;
     if (b > Bc[k]) {                                            // too light: part joins the class above
-      Bd = k > 1 ? Bc[k - 1] : buoy(T[i], S[i], q);
-      if (Bd > Bc[k] && (k > 1 || top > 0)) to = k - 1;   // (top 0: layer 1 open above, the seasonal thermocline's water kept)
+      Bd = k > k1 ? Bc[k - 1] : buoy(T[(size_t)(k - 1) * N + i], S[(size_t)(k - 1) * N + i], q);
+      if (Bd > Bc[k] && (k > k1 || top > 0)) to = k - 1;   // (top 0: layer 1 open above, the seasonal thermocline's water kept)
     } else if (b < Bc[k] && k + 1 < L) {                        // too dense: part joins the class below
       Bd = Bc[k + 1];
       if (Bd < Bc[k]) to = k + 1;

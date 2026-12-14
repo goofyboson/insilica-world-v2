@@ -25,7 +25,7 @@ import numpy as np
 from .constants import CP_DRY, GRAV, KAPPA, P0
 from .gpu import NULL, grid_dims
 
-LMAX = 20
+LMAX = 32
 SIGMA = 5.670e-8
 DAY_S, YEAR_S = 86400.0, 365 * 86400.0
 TILT = math.radians(23.44)

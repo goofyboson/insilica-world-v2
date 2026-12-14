@@ -87,9 +87,12 @@ class Longwave:
         self.radf = cp.zeros((3 * (layers + 1) + 3 + 6 * layers, dg.N), dtype=dg.dtype)   # edges; clear sky; the Planck sum; each layer's edge sub-levels
         self.sub = cp.zeros((4 * layers * 15, dg.N), dtype=cp.float32)        # the sub-levels' properties (lw_setup)
         self.ks = dg.kernel('lw_setup', 'air.cu', (f'-DNL={layers}',) + tuple(defs))
-        self.k = dg.kernel('lw_column', 'air.cu', (f'-DNL={layers}',) + tuple(defs))
-        # (#250) its reduction rows in dynamic shared memory, 144 floats each; past 48 KB the kernel opts in
-        self.shm = (3 * (layers + 1) + 3 + 6 * layers) * 144 * 4
+        # (#250) its reduction rows in dynamic shared memory, 144 floats each; past 48 KB the kernel opts in; (#442) past 160 rows (18
+        # layers) in passes of 160
+        rows = 3 * (layers + 1) + 3 + 6 * layers
+        chunk = () if rows <= 160 else ('-DLWCHUNK=160',)
+        self.k = dg.kernel('lw_column', 'air.cu', (f'-DNL={layers}',) + tuple(defs) + chunk)
+        self.shm = min(rows, 160) * 144 * 4
         if self.shm > 48 * 1024:
             stat = self.k.shared_size_bytes
             self.k.max_dynamic_shared_size_bytes = self.shm

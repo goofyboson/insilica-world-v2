@@ -6,7 +6,7 @@ V2's stages. Not started; it waits until V2's climate model is put together and 
 ## Scope
 
 - **In:** the climate model only: air, ocean, land, clouds and rain, on a chosen world, with a globe viewer.
-- **Out, for now:** the geology model, Elemental Guardians, and anything that needs a server or an install.
+- **Out, for now:** the geology model and anything that needs a server or an install.
 
 ## Approach
 

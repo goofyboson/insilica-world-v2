@@ -715,11 +715,11 @@ class World:
         out = {}
         ph = getattr(self, 'physics', None) if self.air else None
         if ph is not None:
-            out['c_cloudo'] = ph.cloudo
-            out['c_conv'] = ph.conv                               # (the column's convective state carried to its next step)
-            out['c_swalb'] = ph.swalb                             # (the surface's albedo the next radiation step's sunlight uses)
+            for nm in ('cloudo', 'conv', 'swalb'):              # (the clouds; the column's convective state; the surface's albedo the next
+                v = getattr(ph, nm, None)                         # radiation step's sunlight uses; #456: where the physics has them)
+                if isinstance(v, cp.ndarray): out[f'c_{nm}'] = v
             if getattr(ph, 'rainp', None) is not None: out['c_rainp'] = ph.rainp
-            if ph.lw is not None: out['c_radf'], out['c_sub'] = ph.lw.radf, ph.lw.sub
+            if getattr(ph, 'lw', None) is not None: out['c_radf'], out['c_sub'] = ph.lw.radf, ph.lw.sub
             if getattr(ph, 'sw', None) is not None and getattr(ph.sw, 'swf', None) is not None: out['c_swf'] = ph.sw.swf
         # the ocean's air-flux accumulators between its mixing steps, and the ice the last step saw
         for nm in ('fw_acc', 'q_acc', 'sun_acc', 'tau_acc', 'ice_prev', 'qocean', 'qsw', 'diss', 'hml'):   # (#441: the hybrid's mixed-layer depth)

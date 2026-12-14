@@ -184,7 +184,7 @@ def test_longwave(record):
     assert ok
 
 
-EARTH_PRESET = os.environ.get('INSILICA_EARTH', 'earth10')   # (#406: the Earth tests on another preset, e.g. earth10h, the hybrid; earth10 by default)
+EARTH_PRESET = os.environ.get('INSILICA_EARTH', 'earth10hj')   # (#455, owner 2026-12-14: 'Adopt, keep tracing': the hybrid air in 20 layers, theta every 10 K down to 265 K; #406: another preset by INSILICA_EARTH, earth10 the old default)
 EARTH_SPIN_YEARS = 3                             # coupled years before the asynchronous cycles (#117)
 EARTH_CYCLES = (5, 20)                           # (1 coupled year + 20 ocean-only years) × 5, then a coupled year: the thermocline at equilibrium (#107, #117)
 

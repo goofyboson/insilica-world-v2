@@ -1266,3 +1266,34 @@ PRESETS['earth10hi'] = dict(PRESETS['earth10h'], build=earth10hi_build, stress=[
                             air=dict(PRESETS['earth10h']['air'], physics=dict(PRESETS['earth10h']['air']['physics'],
                                                                              theta_stars=list(H4_STARS) + [295.0, 285.0] + [305.0] * H4_N)))
 PRESETS['earth10hzi'] = dict(PRESETS['earth10hi'], ocean_init=woa_ocean, ocean=dict(PRESETS['earth10hz']['ocean']))   # (#447, trial) 18 air layers over the hybrid ocean
+
+
+# V2-7c (#448, trial): the cold free troposphere filled evenly: theta layers every 10 K from 305 down to 265 K (295, 285, 275, 265), so a
+# polar winter column (theta ~250-300 K) gets about as many free-tropospheric layers as a tropical one (21 layers)
+def _theta_classes(H, T, Q, U, k, stars, floor=10.0):
+    """Layer k (the air under the lowest theta* above the zone) spread into len(stars) + 1 theta classes under it (stars descending): each
+    column's air in the class its theta lies in, the others at the floor's mass (taken from it), their theta the class's middle and no colder
+    than the layer under them (an empty class sits stably on the air below), the vapor and wind the layer's."""
+    n = len(stars) + 1; N = H.shape[1]
+    edges = [stars[0] + 10.0] + list(stars) + [stars[-1] - 10.0]
+    mids = np.array([0.5 * (edges[j] + edges[j + 1]) for j in range(n)])
+    j = np.clip(np.searchsorted(-np.array(stars), -T[k], side='right'), 0, n - 1)   # (the class: how many stars lie above its theta)
+    m = H[k]; Hn = np.full((n, N), floor); Tn = np.repeat(mids[:, None], N, 1)
+    Hn[j, np.arange(N)] = np.maximum(m - floor * (n - 1), floor); Tn[j, np.arange(N)] = T[k]
+    below = T[k + 1] if k + 1 < H.shape[0] else T[k]
+    for c in range(n - 1, -1, -1):
+        Tn[c] = np.maximum(Tn[c], below); below = Tn[c]
+    H2 = np.concatenate([H[:k], Hn, H[k + 1:]]); T2 = np.concatenate([T[:k], Tn, T[k + 1:]])
+    return H2, T2, np.concatenate([Q[:k]] + [Q[k:k + 1]] * n + [Q[k + 1:]]), np.concatenate([U[:k]] + [U[k:k + 1]] * n + [U[k + 1:]])
+
+
+def earth10hj_build(g):
+    H, b, U, x = earth10h(g)
+    H, T, Q, U = _theta_classes(H, x['theta'], x['q'], U, len(H4_STARS), (295.0, 285.0, 275.0, 265.0))
+    return H, b, U, dict(x, theta=T, q=Q)
+
+
+PRESETS['earth10hj'] = dict(PRESETS['earth10h'], build=earth10hj_build, stress=[0.0] * (len(H4_STARS) + 5 + H4_N),
+                            air=dict(PRESETS['earth10h']['air'], physics=dict(PRESETS['earth10h']['air']['physics'],
+                                                                             theta_stars=list(H4_STARS) + [295.0, 285.0, 275.0, 265.0] + [305.0] * H4_N)))
+PRESETS['earth10hzj'] = dict(PRESETS['earth10hj'], ocean_init=woa_ocean, ocean=dict(PRESETS['earth10hz']['ocean']))

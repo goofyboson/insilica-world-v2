@@ -1362,3 +1362,8 @@ def _fine_theta(base, stars=HT_STARS):
 
 PRESETS['earth10ht'] = _fine_theta(PRESETS['earth10h'])                # (#449, trial) 30 air layers over the 3-layer ocean
 PRESETS['earth10hzt'] = _fine_theta(PRESETS['earth10hz'])              # (#449, trial) over the hybrid ocean
+# (#449) the 30-layer set's 5 K cold classes failed in days (their winds ran away where they thin to nothing between polar and tropical air,
+# the empty-cell brake only slowing it); 10 K below 305 K (earth10hj's, stable) and the tropics' upper troposphere split instead
+HU_STARS = (500.0, 380.0, 360.0, 350.0, 340.0, 330.0, 322.0, 315.0, 310.0, 305.0, 295.0, 285.0, 275.0, 265.0)
+PRESETS['earth10hu'] = _fine_theta(PRESETS['earth10h'], HU_STARS)      # (#449, trial) 23 air layers
+PRESETS['earth10hzu'] = _fine_theta(PRESETS['earth10hz'], HU_STARS)

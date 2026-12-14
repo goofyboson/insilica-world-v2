@@ -706,8 +706,9 @@ extern "C" __global__ void ocn_hmix(int N, int L, const real* h, real* T, real* 
   const real db = buoy(T0, S0, q) - buoy(T[(size_t)kb * N + i], S[(size_t)kb * N + i], q);
   real hn = h0;
   if (P > 0) {
-    if (db > grav * alpha_ref * dTmin) hn = h0 + P / (h0 * db) * dt;
-    else hn = fmax(h0, Hb + h[(size_t)kb * N + i]);               // no jump below: that layer is mixed already, the block takes it
+    // (#441) the jump at least g alpha_ref dTmin: a weak jump deepens the layer fast but at a finite rate (taking a mixed layer below whole
+    // at once cascaded through weakly stratified polar water, a 200 m mean depth bringing the Southern Ocean's warm deep water up)
+    hn = h0 + P / (h0 * fmax(db, grav * alpha_ref * dTmin)) * dt;
   } else {
     real lo = hml_min, hi = h0;
     if (kt_energy(lo, us3, kt_buoy(lo, Bns, Bsw, R, z1, z2), m_kt, n_kt) > 0)

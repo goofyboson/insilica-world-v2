@@ -842,7 +842,11 @@ __device__ void plume_ascent(int bot, const real* mu, const real* th, real th0, 
           const real del_ = P.det_zone > 0 && !shal && P.hyb_n > 0 && k >= KZ(P, L) ? fmin((real)1, P.det_zone) * eps_ : fmin(eps_, (real)0.75e-4);
           const real fe_ = -expm1(-eps_ * dz), fd_ = -expm1(-del_ * dz);
           eps_now = eps_;
+#ifdef DETDIAG
+          if (k >= KZ(P, L)) qa[k] += Mp * fd_ * (qp - qen);   // (diagnostic: no detrained excess vapor above the zone)
+#else
           qa[k] += Mp * fd_ * (qp - qen);
+#endif
           if (loc) qa[k] -= Mp * expm1((eps_ - del_) * dz) * (qen - q[k]);   // (the growth taken in at qen; plume_out moves it at q[k])
           tp += fe_ * (te - tp);
           lc_ *= 1 - fe_;

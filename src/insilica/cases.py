@@ -1373,3 +1373,8 @@ PRESETS['earth10hzu'] = _fine_theta(PRESETS['earth10hz'], HU_STARS)
 HO_STARS = (500.0, 380.0, 370.0, 360.0, 355.0, 350.0, 345.0, 340.0, 335.0, 330.0, 322.0, 315.0, 310.0, 305.0, 295.0, 285.0, 275.0, 265.0)
 PRESETS['earth10ho'] = _fine_theta(PRESETS['earth10h'], HO_STARS)      # (#452, trial) 26 air layers
 PRESETS['earth10hzo'] = _fine_theta(PRESETS['earth10hz'], HO_STARS)
+# (#454, trial) earth10hj's (20 layers) stratosphere in four: 700 and 420 K added over its 500 and 380 K (22 layers); the 20 layers' WINDS
+# failure is the stratosphere's (above 380 K, 41.4 / 32.0 against 26.5 / 9.9 m/s), its 380-500 K layer higher and colder over the poles
+HK_STARS = (700.0, 500.0, 420.0, 380.0, 350.0, 330.0, 322.0, 315.0, 310.0, 305.0, 295.0, 285.0, 275.0, 265.0)
+PRESETS['earth10hk'] = _fine_theta(PRESETS['earth10h'], HK_STARS)      # (#454, trial) 22 air layers
+PRESETS['earth10hzk'] = _fine_theta(PRESETS['earth10hz'], HK_STARS)

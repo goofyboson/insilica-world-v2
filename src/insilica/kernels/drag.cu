@@ -266,11 +266,24 @@ extern "C" __global__ void gw_cell(int N, int E, int L, const real* mu, const re
     const fast x = cs / cwf, sf = cs > 0 ? (fast)1 : (fast)-1;
     const fast b0 = sf * FEXP(-ln2 * x * x);                   // m^2/s^2, before scaling
     int kd = 0;
+#ifdef GWTHIN
+    // gw_thin (V2-7c, #454): a nearly empty layer (under gw_thin kg/m^2: a theta class where the column's air does not reach) is passed
+    // through, its wind no critical level and its edges no breaking: an empty class's wind ended the waves in the troposphere
+    int kp = ks;
+    for (int k = ks; k >= 1; k--) {
+      if (k < ks && mu[(size_t)k * N + i] < par[16]) continue;
+      const fast cu = c - Uf[k];
+      if (cs * cu <= 0) { kd = kp; break; }
+      if (b0 / (cu * cu * cu) >= thr[k]) { kd = k; break; }
+      kp = k;
+    }
+#else
     for (int k = ks; k >= 1; k--) {
       const fast cu = c - Uf[k];
       if (cs * cu <= 0) { kd = k + 1; break; }                 // past its critical level: it ended in the layer below
       if (b0 / (cu * cu * cu) >= thr[k]) { kd = k; break; }
     }
+#endif
     if (kd == 0 && sf * (c - Uf[0]) <= 0) kd = 1;              // (the top layer already past c)
     const real s = sf;
     const real room = fmax((real)0, s * (c - U[kd]) * mu[(size_t)kd * N + i] / dt - s * dep[kd]);
@@ -296,7 +309,11 @@ extern "C" __global__ void gw_cell(int N, int E, int L, const real* mu, const re
       if (!(c > 0) || !(c > us)) continue;
       const real x = (c - kc) / kcw, b0 = exp(-LN2 * x * x);
       int kd = 0;
+#ifdef GWTHIN
+      { int kp = ks; for (int k = ks; k >= 1; k--) { if (k < ks && mu[(size_t)k * N + i] < par[16]) continue; if (!(c > U[k])) { kd = kp; break; } kp = k; } }
+#else
       for (int k = ks; k >= 1; k--) if (!(c > U[k])) { kd = k + 1; break; }
+#endif
       if (kd == 0 && !(c > U[0])) kd = 1;
       const real room = fmax((real)0, (c - U[kd]) * mu[(size_t)kd * N + i] / dt - dep[kd]);
       dep[kd] += fmin(ampk * b0, room);

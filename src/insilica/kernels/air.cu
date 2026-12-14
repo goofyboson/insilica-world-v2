@@ -21,6 +21,9 @@ typedef REAL real;
 #define LMAX 8
 #endif
 #define PI_ 3.14159265358979323846
+#if defined(NL) && NL > 24 && !defined(SWDYN)
+#define SWDYN   // (#449) sw_column's rows in dynamic shared memory (radiation.Shortwave opts in)
+#endif
 #ifndef LWCHUNK
 #define LWCHUNK 100000
 #endif
@@ -3364,8 +3367,7 @@ extern "C" __global__ void lw_column(int N, int L_in, const real* par, int NG, c
   extern __shared__ float red_[];
   float (*red)[144] = reinterpret_cast<float (*)[144]>(red_);
   __shared__ real sums[3 * (LMAX + 1) + 3 + 6 * LMAX];
-  if (g < NSUB * L) {                             // the column's sub-levels, from lw_setup
-    const int s = g;
+  for (int s = g; s < NSUB * L; s += blockDim.x) {   // the column's sub-levels, from lw_setup (#449: strided)
     #define R_(v) sub[((size_t)s * NV + (v)) * N + i]
     sTt[s] = R_(0); sTb[s] = R_(1);
     const fast x = R_(2), y = R_(3);
@@ -3546,11 +3548,17 @@ extern "C" __global__ void sw_column(int N, int L_in, const real* par, int NG, c
   __shared__ fast su[NSMAX][7], sfh[NSMAX], sfp[NSMAX], sft[NSMAX], sr[NSMAX], sh[NSMAX], stc[NSMAX], sfc[NSMAX], sli[NSMAX], scia[NSMAX];
   __shared__ int sip[NSMAX], sit[NSMAX];
   __shared__ fast smu;
+#ifdef SWDYN
+  // (#449) past ~26 layers the rows pass a kernel's 48 KB of static shared memory: in dynamic shared memory instead (opted in)
+  extern __shared__ float swred_[];
+  float (*red)[144] = reinterpret_cast<float (*)[144]>(swred_);
+#else
   __shared__ float red[3 * LMAX + 2][144];
+#endif
   __shared__ real sums[3 * LMAX + 2];
   const Par P = unpack(par);
-  if (g < NSUB * L) {
-    const int s = g, k = s / NSUB;
+  for (int s = g; s < NSUB * L; s += blockDim.x) {   // (#449: strided, the sub-levels may outnumber the block's threads)
+    const int k = s / NSUB;
     #define R_(v) sub[((size_t)s * NV + (v)) * N + i]
     const fast x = R_(2), y = fminf((fast)R_(3) * (fast)yscale, (fast)(NT - 1) - 1e-4f);
     sip[s] = (int)x; sfp[s] = x - (fast)sip[s]; sit[s] = (int)y; sft[s] = y - (fast)sit[s];
@@ -3679,10 +3687,10 @@ extern "C" __global__ void sw_column(int N, int L_in, const real* par, int NG, c
     red[L + 1][g] = w * crefl;
   }
   __syncthreads();
-  if (g < 3 * L + 2) {
+  for (int r = g; r < 3 * L + 2; r += blockDim.x) {   // (#449: strided, the rows may outnumber the block's threads)
     real sum = 0;
-    for (int j = 0; j < NG; j++) sum += (real)red[g][j];
-    sums[g] = sum;
-    swf[(size_t)g * N + i] = sum;
+    for (int j = 0; j < NG; j++) sum += (real)red[r][j];
+    sums[r] = sum;
+    swf[(size_t)r * N + i] = sum;
   }
 }

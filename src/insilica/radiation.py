@@ -90,9 +90,9 @@ class Longwave:
         # (#250) its reduction rows in dynamic shared memory, 144 floats each; past 48 KB the kernel opts in; (#442) past 160 rows (18
         # layers) in passes of 160
         rows = 3 * (layers + 1) + 3 + 6 * layers
-        chunk = () if rows <= 160 else ('-DLWCHUNK=160',)
+        chunk = () if rows <= 160 else ('-DLWCHUNK=128',)   # (#449: 128, room for 30 layers' own shared arrays)
         self.k = dg.kernel('lw_column', 'air.cu', (f'-DNL={layers}',) + tuple(defs) + chunk)
-        self.shm = min(rows, 160) * 144 * 4
+        self.shm = (rows if rows <= 160 else 128) * 144 * 4
         if self.shm > 48 * 1024:
             stat = self.k.shared_size_bytes
             self.k.max_dynamic_shared_size_bytes = self.shm
@@ -163,7 +163,11 @@ class Shortwave:
         self.yscale = float((10.0) / (t['T'][1] - t['T'][0]))      # lw_setup's temperature positions are in 10 K steps
         self.block = (self.NG + 31) // 32 * 32
         self.swf = cp.zeros((3 * layers + 2, dg.N), dtype=dg.dtype)   # layers, surface, clear sky's reflection, each layer's top and bottom sub-level
-        self.k = dg.kernel('sw_column', 'air.cu', (f'-DNL={layers}',) + tuple(defs))
+        # (#449) its reduction rows in dynamic shared memory past 24 layers (static shared memory stops at 48 KB)
+        self.shm = (3 * layers + 2) * 144 * 4 if layers > 24 else 0
+        self.k = dg.kernel('sw_column', 'air.cu', (f'-DNL={layers}',) + tuple(defs) + (('-DSWDYN',) if self.shm else ()))
+        if self.shm:
+            self.k.max_dynamic_shared_size_bytes = self.shm
         self.ng = np.asarray(t['ng'])
 
     def __call__(self, mode, t, interval, pos, alb, cloudo):
@@ -174,4 +178,5 @@ class Shortwave:
                                         R(self.haze[1]), R(self.haze[2]), R(self.inhom), self.lwm.sub, i32(mode), t, R(interval), pos, alb,
                                         self.cssa_i if self.cssa_i is not None else NULL, self.g_i if self.g_i is not None else NULL,
                                         cloudo if cloudo is not None else NULL, self.swf, self.cia if self.cia is not None else NULL,
-                                        *((du.dtau, du.sw_ext, du.sw_ssa, du.sw_g) if (du := self.lwm.dust) is not None else (NULL,) * 4)))
+                                        *((du.dtau, du.sw_ext, du.sw_ssa, du.sw_g) if (du := self.lwm.dust) is not None else (NULL,) * 4)),
+               shared_mem=self.shm)

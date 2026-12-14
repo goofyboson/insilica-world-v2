@@ -1297,3 +1297,68 @@ PRESETS['earth10hj'] = dict(PRESETS['earth10h'], build=earth10hj_build, stress=[
                             air=dict(PRESETS['earth10h']['air'], physics=dict(PRESETS['earth10h']['air']['physics'],
                                                                              theta_stars=list(H4_STARS) + [295.0, 285.0, 275.0, 265.0] + [305.0] * H4_N)))
 PRESETS['earth10hzj'] = dict(PRESETS['earth10hj'], ocean_init=woa_ocean, ocean=dict(PRESETS['earth10hz']['ocean']))
+
+
+# V2-7c (#449, trial): the free troposphere's theta finely resolved. AIRS (2003-2015) against earth10h over the observed sea: 850 hPa within
+# 0.05 but 300-700 hPa 1.5-2x too moist (the tropics at 300 hPa 0.77-0.84 against 0.36-0.41, 50-60 S at 500 hPa 1.04 against 0.52): in a thick
+# theta layer moist air gliding up does not reach saturation on the layer's mean pressure and temperature, so it keeps its vapor; 295 and 285
+# K layers (#448) took 50-60 S's 1.04 to 0.76. Theta* every 5 K from 340 down to 265 K, then 350, 360, 380, 420, 500, 700 K.
+HT_STARS = (700.0, 500.0, 420.0, 380.0, 360.0, 350.0) + tuple(float(x) for x in range(340, 260, -5))
+
+
+def _rebin_theta(H, T, Q, U, k_lo, stars_old, stars_new, floor=10.0):
+    """The theta layers 0..k_lo (above the zone; layer k between stars_old[k] under it and stars_old[k - 1] over it, the top one up to twice
+    its lower star, the last, k_lo, from the zone's top theta up to stars_old[k_lo - 1]) re-binned into the classes of stars_new: each old
+    layer's mass spread evenly over its theta range, each class taking the overlap's mass, mass-weighted theta, vapor and wind; empty classes
+    at the floor (their mass taken from the fullest class), no colder than the class under them."""
+    N = H.shape[1]; n = len(stars_new) + 1
+    top_new = [2 * stars_new[0]] + list(stars_new); bot_new = list(stars_new) + [0.0]
+    Hn = np.zeros((n, N)); Tn = np.zeros((n, N)); Qn = np.zeros((n, N))
+    zone_theta = T[k_lo + 1]
+    W = np.zeros((n, k_lo + 1, N))                                 # (old layer k's mass share into class j)
+    for k in range(k_lo + 1):
+        hi = 2 * stars_old[0] if k == 0 else stars_old[k - 1]
+        lo = stars_old[k] if k < k_lo else np.minimum(zone_theta, stars_old[k_lo - 1] - 1.0)
+        hi = np.broadcast_to(hi, (N,)).astype(float); lo = np.broadcast_to(lo, (N,)).astype(float)
+        span = np.maximum(hi - lo, 1e-6)
+        for j in range(n):
+            ov = np.clip(np.minimum(hi, top_new[j]) - np.maximum(lo, bot_new[j]), 0, None) / span
+            W[j, k] = ov
+    W /= np.maximum(W.sum(0, keepdims=True), 1e-12)
+    for j in range(n):
+        m = (W[j] * H[:k_lo + 1]).sum(0); Hn[j] = m
+        Tn[j] = np.where(m > 0, (W[j] * H[:k_lo + 1] * T[:k_lo + 1]).sum(0) / np.maximum(m, 1e-30), 0.5 * (top_new[j] + bot_new[j]) if j else 1.5 * stars_new[0])
+        Qn[j] = np.where(m > 0, (W[j] * H[:k_lo + 1] * Q[:k_lo + 1]).sum(0) / np.maximum(m, 1e-30), Q[k_lo])
+    # the floor: empty classes take floor mass from the fullest class of the column
+    for c in range(N):
+        need = Hn[:, c] < floor
+        if need.any():
+            give = float((floor - Hn[need, c]).sum()); jf = int(np.argmax(Hn[:, c])); Hn[jf, c] -= give; Hn[need, c] = floor
+    below = T[k_lo + 1]
+    for j in range(n - 1, -1, -1):
+        Tn[j] = np.maximum(Tn[j], below); below = Tn[j]
+    # winds: the old layers' winds by the same shares, at the edges (mass-weighted by the cells' shares)
+    Un = np.zeros((n, U.shape[1]))
+    return Hn, Tn, Qn, W
+
+
+def earth10ht_build(g, stars=HT_STARS):
+    H, b, U, x = earth10h(g)
+    k_lo = len(H4_STARS)
+    Hn, Tn, Qn, W = _rebin_theta(H, x['theta'], x['q'], U, k_lo, list(H4_STARS), list(stars))
+    We = 0.5 * (W[:, :, g.eI] * H[None, :k_lo + 1, g.eI] + W[:, :, g.eJ] * H[None, :k_lo + 1, g.eJ])
+    Un = (We * U[None, :k_lo + 1]).sum(1) / np.maximum(We.sum(1), 1e-30)
+    H2 = np.concatenate([Hn, H[k_lo + 1:]]); T2 = np.concatenate([Tn, x['theta'][k_lo + 1:]]); Q2 = np.concatenate([Qn, x['q'][k_lo + 1:]])
+    U2 = np.concatenate([Un, U[k_lo + 1:]])
+    Q2[:2] = np.minimum(Q2[:2], 7.5e-6)
+    return H2, b, U2, dict(x, theta=T2, q=Q2)
+
+
+def _fine_theta(base, stars=HT_STARS):
+    air = base['air']
+    return dict(base, build=lambda g: earth10ht_build(g, stars), stress=[0.0] * (len(stars) + 1 + H4_N),
+                air=dict(air, physics=dict(air['physics'], theta_stars=list(stars) + [305.0] * H4_N)))
+
+
+PRESETS['earth10ht'] = _fine_theta(PRESETS['earth10h'])                # (#449, trial) 30 air layers over the 3-layer ocean
+PRESETS['earth10hzt'] = _fine_theta(PRESETS['earth10hz'])              # (#449, trial) over the hybrid ocean

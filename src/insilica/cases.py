@@ -1367,3 +1367,9 @@ PRESETS['earth10hzt'] = _fine_theta(PRESETS['earth10hz'])              # (#449, 
 HU_STARS = (500.0, 380.0, 360.0, 350.0, 340.0, 330.0, 322.0, 315.0, 310.0, 305.0, 295.0, 285.0, 275.0, 265.0)
 PRESETS['earth10hu'] = _fine_theta(PRESETS['earth10h'], HU_STARS)      # (#449, trial) 23 air layers
 PRESETS['earth10hzu'] = _fine_theta(PRESETS['earth10hz'], HU_STARS)
+# (#452, trial) the tropics' convective outflow resolved: the tropical upper troposphere's water budget (utbudget.py, 200-450 hPa, 10S-10N)
+# is the deep plume's top detrainment, +0.87 mm/day, into the 330-350 K layer spanning ~180-350 hPa, against -0.26 by the large-scale
+# motion; cloud erosion only -0.05: theta every 5 K from 330 to 360 K, and 370 K, over the 21 layers' cold classes (26 layers)
+HO_STARS = (500.0, 380.0, 370.0, 360.0, 355.0, 350.0, 345.0, 340.0, 335.0, 330.0, 322.0, 315.0, 310.0, 305.0, 295.0, 285.0, 275.0, 265.0)
+PRESETS['earth10ho'] = _fine_theta(PRESETS['earth10h'], HO_STARS)      # (#452, trial) 26 air layers
+PRESETS['earth10hzo'] = _fine_theta(PRESETS['earth10hz'], HO_STARS)

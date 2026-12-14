@@ -1230,3 +1230,21 @@ def _deep_air(base, n=HD_N, frac=HD_FRAC, top=HD_TOP):
 
 PRESETS['earth10hd'] = _deep_air(PRESETS['earth10h'])                  # (#442, trial) 23 air layers over the 3-layer ocean
 PRESETS['earth10hdz'] = _deep_air(PRESETS['earth10hz'])                # (#442, trial) 23 air layers over the hybrid ocean
+
+
+# V2-7c (#445, trial): the stratosphere in two: earth10h's top layer (above 500 K, ~0-40 hPa, one mean temperature for the ozone-heated
+# upper stratosphere and the cold lower one; #433: ~14 K colder than AFGL's mass mean, 2.6 W/m2 of the clear-sky OLR gap) split at 800 K
+def earth10hs_build(g, top_split=(650.0, 950.0)):
+    H, b, U, x = earth10h(g)
+    H, T, Q, U = _split_theta_layer(H, x['theta'], x['q'], U, 0, *top_split)
+    return H, b, U, dict(x, theta=T, q=Q)
+
+
+def _strat_split(base, star=800.0):
+    air = base['air']
+    return dict(base, build=earth10hs_build, stress=[0.0] + list(base['stress']),
+                air=dict(air, physics=dict(air['physics'], theta_stars=[star] + list(air['physics']['theta_stars']))))
+
+
+PRESETS['earth10hs'] = _strat_split(PRESETS['earth10h'])
+PRESETS['earth10hzs'] = _strat_split(PRESETS['earth10hz'])

@@ -1248,3 +1248,20 @@ def _strat_split(base, star=800.0):
 
 PRESETS['earth10hs'] = _strat_split(PRESETS['earth10h'])
 PRESETS['earth10hzs'] = _strat_split(PRESETS['earth10hz'])
+
+
+# V2-7c (#447, trial): the free troposphere's cold air in more theta layers instead of a deeper terrain-following zone (#446: the zone's
+# layers remap the free troposphere's vertical motion across their interfaces and moisten its upper part; theta layers do not): earth10h's
+# transition layer (the air under 305 K above the zone, one layer from ~800 to ~300 hPa at high latitudes) split at 295 and 285 K; in the
+# tropics those layers hold almost nothing
+def earth10hi_build(g):
+    H, b, U, x = earth10h(g)
+    k = len(H4_STARS)                                  # the transition layer, under the 305 K interface
+    H, T, Q, U = _split_theta_layer(H, x['theta'], x['q'], U, k, 290.0, 300.0)
+    H, T, Q, U = _split_theta_layer(H, T, Q, U, k + 1, 280.0, 290.0)
+    return H, b, U, dict(x, theta=T, q=Q)
+
+
+PRESETS['earth10hi'] = dict(PRESETS['earth10h'], build=earth10hi_build, stress=[0.0] * (len(H4_STARS) + 3 + H4_N),
+                            air=dict(PRESETS['earth10h']['air'], physics=dict(PRESETS['earth10h']['air']['physics'],
+                                                                             theta_stars=list(H4_STARS) + [295.0, 285.0] + [305.0] * H4_N)))

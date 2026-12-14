@@ -1118,6 +1118,10 @@ PRESETS['earth10h'] = dict(PRESETS['earth10w'], build=earth10h, stress=[0.0] * (
                                                  # (#436, owner 2026-12-11: 'fix the cold free troposphere') the deep plume entrains at the IFS's rate alone:
                                                  # #103's per-Pa mixing on top of it diluted the upper plume the IFS leaves near undiluted
                                                  plume_ent=0.0)))
+# V2-7 (#439, trial): earth10h over #319's four-layer ocean (earth10o4s: subduction with free temperatures, deep-water formation, the
+# currents' own density, fresh water's volume, mixing along the layers): the 3-layer ocean's 700 m layer holds 11 C water at 50-70 N
+# (WOA23 ~4-8 C) and 8.6 C south of 60 S, which winter mixing brings up (the Arctic ice-free, the subpolar seas 5-7 K warm in winter)
+PRESETS['earth10h4'] = dict(PRESETS['earth10h'], ocean=dict(PRESETS['earth10o4s']['ocean']))
 
 
 def earth10h_n(g, n, frac):

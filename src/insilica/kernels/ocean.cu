@@ -238,7 +238,7 @@ extern "C" __global__ void ocn_overturn(int N, int L, const real* h, real* T, re
 // A coast also receives the water waiting at its mouth (kg/m^2; decision #85), which it empties.
 extern "C" __global__ void ocn_fresh(int N, const real* h, real* S, const real* evap, const real* rain, const real* ice,
                                      real* ice_prev, real S_ref, real rho_w, real dt, real* fw_acc, const real* land, real* mouth, real fw_local,
-                                     real* hw, real* M, const real* area) {
+                                     real* hw, real* M, const real* area, real hfloor) {
   LOOP1(i, N)
   if (land && land[i] > (real)0.5) return;
   real fw = (rain[i] - evap[i]) * dt - (ice[i] - ice_prev[i]);
@@ -246,7 +246,8 @@ extern "C" __global__ void ocn_fresh(int N, const real* h, real* S, const real* 
   // fw_local (V2-6d, #165): the fresh water comes with its volume: the mixed layer thickens by fw / rho_w (hw, its tracer mass M
   // with it) at its own temperature, its salt kept (S h unchanged: exact, and never below 0); else the virtual flux at S_ref (#76)
   if (fw_local > 0) {
-    const real h1 = fmax(h[i] + fw / rho_w, fmin(h[i], (real)10));   // (a sea with no way in evaporating dry: kept at 10 m, its salt still kept)
+    const real h1 = fmax(h[i] + fw / rho_w, fmin(h[i], hfloor));   // (a sea with no way in evaporating dry: kept at hfloor (10 m), its salt still kept;
+                                                                  // #441: the hybrid's 1 m, its 10 m top layer then losing what evaporates)
     S[i] *= h[i] / h1;
     hw[i] = h1;
     M[i] = h1 * area[i];

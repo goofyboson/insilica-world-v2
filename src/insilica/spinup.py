@@ -107,7 +107,7 @@ class OceanOnly:
             s.spread(None)
         self.k['play_cell'](*grid_dims(g.N), (i32(g.N),) + hdr + (f['Q'], f['T'], f['qns'], f['sun'], f['fw'], R(self.lam),
                             R(c['S_ref']), R(c['rho']), R(dt), s.h, s.cap, s.T, s.S, s.qocean, s.qsw, s.fw_acc, s._land(), R(c['fw_local']),
-                            s.h, s.M, g.areaCell, R(273.15 if c['fw_local'] > 0 else 0.0)))
+                            s.h, s.M, g.areaCell, R(273.15 if c['fw_local'] > 0 else 0.0), R(c['fw_floor'])))
         if s.K:
             s.k['ocn_hspread'](*grid_dims(g.N), (i32(g.N), i32(s.L), s.h, s.T, s.T0m, s.hml, s.cap, s.qocean, s.qsw, R(c['rho'] * c['cw']),
                                                 R(c['sw_R']), R(c['sw_z1']), R(c['sw_z2']), R(dt), s.q_acc, s.sun_acc, s._land()))

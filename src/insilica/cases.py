@@ -1194,7 +1194,7 @@ HZ_MOVE = (150.0, 200.0, 300.0, 400.0, 600.0, 800.0)
 # the layers' g' (used only for the fast mode's estimate) 0.004
 PRESETS['earth10hz'] = dict(PRESETS['earth10h'], ocean_init=woa_ocean,
                             ocean=dict(PRESETS['earth10h']['ocean'], zfix=HZ_FIX, h_layers=HZ_FIX + HZ_MOVE, gprime=(0.004,) * (len(HZ_FIX) + len(HZ_MOVE)),
-                                       kv=1e-5, hml0=50.0, hml_min=10.0, hmin=1.0, shelf=2.0, eos_currents=1.0, fw_local=1.0, kappa_h=1000.0,
+                                       kv=1e-5, hml0=50.0, hml_min=10.0, hmin=1.0, shelf=2.0, fw_floor=1.0, eos_currents=1.0, fw_local=1.0, kappa_h=1000.0,
                                        kappa_d=0.0, dwf=0.0, det_class=0.0, reach=0.0, h_ent=0.0, ri_b=0.0, ek_depth=0.0))
 # (#441, trial) the moving layers and the abyss as density classes at their WOA23 start's volume means (water joining the class of its
 # density, #169's sorting from layer 10), the first moving layer's lighter water passing up into the fixed layers (iso_top)

@@ -112,6 +112,8 @@ struct Par {
   real dd_lfs;                                     // (V2-7 H4, #432) the downdraft starts at Tiedtke's level of free sinking, the deep plume's layer of least theta_e below dd_lfs (Pa) (0: off)
   real fd_cp;                                      // (V2-7 H4, #434) freeze-drying at the column's cold point, the tropopause layer's top on the radiation's profile (0: off)
   real sea_snow, k_snow, rho_snow;
+  real zp_sig; int kz;                              // (V2-7c, #446) the zone's physics rules (cloud width, erosion, the plumes' zone rules) in the layers whose
+                                                    // middle lies below zp_sig of the surface's pressure (0: the dynamic zone's layers); kz, that first layer (-1: unset)
   real lw_mro;                                      // (V2-7c, #442) the longwave's clouds at maximum-random overlap, as the shortwave's (#422; 0: random)                 // (V2-7, #439) snow lies on sea ice: its albedo, its insulation (k_snow W/m/K at rho_snow kg/m^3), melting first (0: off)
   real st_kh;                                       // (V2-7 H4, #424) marine stratus cover from the inversion's strength, Klein & Hartmann's, times st_kh (0: off)
   real det_ev;                                      // (V2-7 H4, #423) the plumes' detrained condensate evaporates into the air it mixes with: det_ev times the detrained air's mass of the layer's air (0: off)
@@ -184,7 +186,7 @@ __device__ Par unpack(const real* a) {
   P.kappa = a[15]; P.p0 = a[16]; P.tilt = a[17]; P.year_s = a[18]; P.day_s = a[19]; P.tau_lin = a[20]; P.theta_star2 = a[21];
   P.moist = a[22]; P.Lv = a[23]; P.Lf = a[24]; P.Tf = a[25]; P.k_evap = a[26]; P.tau_conv = a[27]; P.alb_ice = a[28];
   P.rho_ice = a[29]; P.ice_cover = a[30]; P.k_ice = a[31]; P.Rv = a[32]; P.sat_layer = a[33]; P.sw_tau = a[34];
-  P.alb_dry = a[35]; P.alb_wet = a[36]; P.soil_beta = a[37]; P.k_inf = a[38]; P.pond_cover = a[39]; P.alb_snow = a[40]; P.alb_ice_melt = a[41]; P.alb_snow_melt = a[42]; P.alb_glacier = a[43]; P.snow_cover = a[44]; P.alb_ramp = a[45]; P.land_exch = a[46]; P.plume_deep = a[47]; P.lw_w0 = a[48]; P.c_dry = a[49]; P.c_wet = a[50]; P.sat_prof = a[51]; P.land_rs = a[52]; P.sat_base = a[53]; P.bl_bot = a[54]; P.cloud = a[55]; P.rh_crit = a[56]; P.re_liq = a[57]; P.re_ice = a[58]; P.cloud_g = a[59]; P.k_lw_liq = a[60]; P.k_lw_ice = a[61]; P.c_auto = a[62]; P.q_auto = a[63]; P.v_ice = a[64]; P.l_det = a[65]; P.tau_erode = a[66]; P.k_revap = a[67]; P.mu_cloud = a[68]; P.theta_rise = a[69]; P.bl_mix = a[70]; P.mu_night = a[71]; P.bl_ent = a[72]; P.bl_cap = a[73]; P.bulk_c = a[74]; P.bulk_gust = a[75]; P.bulk_z = a[76]; P.bulk_w = a[77]; P.plume_ent = a[78]; P.l_ice = a[79]; P.storm_area = a[80]; P.graupel_v = a[81]; P.ice_small = a[82]; P.q_shape = a[83]; P.edge_heat = a[84]; P.freeze_dry = a[85]; P.edge_vap = a[86]; P.conv_revap = a[87]; P.plume_root = a[88]; P.bl_q = a[89]; P.sfc = a[90]; P.z0_land = a[91]; P.downdraft = a[92]; P.ent_cloud = a[93]; P.c_deep = a[94]; P.rs_max = a[95]; P.rs_sun = a[96]; P.q_sea = a[97]; P.bl_reach = a[98]; P.dry_edge = a[99]; P.bl_lcl = a[100]; P.edge_k = (int)a[101]; P.ice_air = a[102]; P.revap = a[103]; P.revap_rhs = a[104]; P.revap_rhl = a[105]; P.revap_area = a[106]; P.root_q = a[107]; P.ent_det = a[108]; P.ent_ifs = a[109]; P.shallow = a[110]; P.cu_dth = a[111]; P.cu_dp = a[112]; P.buoy_v = a[113]; P.cu_sub = a[114]; P.bare_fx = a[115]; P.det_all = a[116]; P.cl_float = a[117]; P.ml_clear = a[118]; P.cu_cloud = a[119]; P.firn = a[120]; P.k_firn = a[121]; P.rho_firn = a[122]; P.c_ice = a[123]; P.lw_refl = a[124]; P.ent_loc = a[125]; P.ecc = a[126]; P.lam_peri = a[127]; P.liq_cold = a[128]; P.cw_qs = a[129]; P.ent_lcl = a[130]; P.sub_mix = a[131]; P.frost = a[132]; P.frost_x = a[133]; P.L_co2 = a[134]; P.T_fref = a[135]; P.alb_frost = a[136]; P.frost_cover = a[137]; P.frost_eps = a[138]; P.ice_settle = a[139]; P.ice_sheet = a[140]; P.cl_layers = (int)a[141]; P.bl_width = a[142]; P.ml_moist = a[143]; P.cb_dp = a[144]; P.cw_warm = a[145]; P.cb_self = a[146]; P.core = a[147]; P.core_ent = a[148]; P.ent_sc = 1; P.cong = a[149]; P.cong_ent = a[150]; P.det_l = a[151]; P.anv = a[152]; P.ice_cov = a[153]; P.re_sun = a[154]; P.cb_lift = a[155]; P.v_sun = a[156]; P.lw_sun = a[157]; P.cu_env = a[158]; P.cu_plume = a[159]; P.cu_prev = 0; P.hyb_n = (int)a[160]; P.pw0 = a[161]; P.deep_dp = a[162]; P.lat_det = a[163]; P.cu_norain = a[164]; P.ent_sh = a[165]; P.sh_dp = a[166]; P.melt_cap = a[167]; P.stab_edge = a[168]; P.rev_pl = a[169]; P.root_dil = a[170]; P.sort_b = a[171]; P.cb_grant = a[172]; P.shed_pl = a[173]; P.sort_mix = a[174]; P.zone_w = a[175]; P.edge_lin = a[176]; P.ent_zone = a[177]; P.cb_cap = a[178]; P.spec_sh = a[179]; P.det_zone = a[180]; P.lat_pl = a[181]; P.kk_auto = a[182]; P.ero_k = a[183]; P.c0_pl = a[184]; P.c0_bf = a[185]; P.ero_ft = a[186]; P.cr_lev = a[187]; P.re_nd = a[188]; P.re_ndl = a[189]; P.sw_mro = a[190]; P.det_ev = a[191]; P.st_kh = a[192]; P.st_max = a[193]; P.ent_lay = a[194]; P.dd_lfs = a[195]; P.fd_cp = a[196]; P.sea_snow = a[197]; P.k_snow = a[198]; P.rho_snow = a[199]; P.lw_mro = a[200]; P.cvp = 0; P.ent_m = 1; P.ntr = P.cb_dp > 0 ? 1 : 0; P.kcl = -1; P.xf = 0; P.bl_room = (real)1e30; for (int j = 0; j < LMAX; j++) P.ths0[j] = P.ths[j] = a[201 + j];
+  P.alb_dry = a[35]; P.alb_wet = a[36]; P.soil_beta = a[37]; P.k_inf = a[38]; P.pond_cover = a[39]; P.alb_snow = a[40]; P.alb_ice_melt = a[41]; P.alb_snow_melt = a[42]; P.alb_glacier = a[43]; P.snow_cover = a[44]; P.alb_ramp = a[45]; P.land_exch = a[46]; P.plume_deep = a[47]; P.lw_w0 = a[48]; P.c_dry = a[49]; P.c_wet = a[50]; P.sat_prof = a[51]; P.land_rs = a[52]; P.sat_base = a[53]; P.bl_bot = a[54]; P.cloud = a[55]; P.rh_crit = a[56]; P.re_liq = a[57]; P.re_ice = a[58]; P.cloud_g = a[59]; P.k_lw_liq = a[60]; P.k_lw_ice = a[61]; P.c_auto = a[62]; P.q_auto = a[63]; P.v_ice = a[64]; P.l_det = a[65]; P.tau_erode = a[66]; P.k_revap = a[67]; P.mu_cloud = a[68]; P.theta_rise = a[69]; P.bl_mix = a[70]; P.mu_night = a[71]; P.bl_ent = a[72]; P.bl_cap = a[73]; P.bulk_c = a[74]; P.bulk_gust = a[75]; P.bulk_z = a[76]; P.bulk_w = a[77]; P.plume_ent = a[78]; P.l_ice = a[79]; P.storm_area = a[80]; P.graupel_v = a[81]; P.ice_small = a[82]; P.q_shape = a[83]; P.edge_heat = a[84]; P.freeze_dry = a[85]; P.edge_vap = a[86]; P.conv_revap = a[87]; P.plume_root = a[88]; P.bl_q = a[89]; P.sfc = a[90]; P.z0_land = a[91]; P.downdraft = a[92]; P.ent_cloud = a[93]; P.c_deep = a[94]; P.rs_max = a[95]; P.rs_sun = a[96]; P.q_sea = a[97]; P.bl_reach = a[98]; P.dry_edge = a[99]; P.bl_lcl = a[100]; P.edge_k = (int)a[101]; P.ice_air = a[102]; P.revap = a[103]; P.revap_rhs = a[104]; P.revap_rhl = a[105]; P.revap_area = a[106]; P.root_q = a[107]; P.ent_det = a[108]; P.ent_ifs = a[109]; P.shallow = a[110]; P.cu_dth = a[111]; P.cu_dp = a[112]; P.buoy_v = a[113]; P.cu_sub = a[114]; P.bare_fx = a[115]; P.det_all = a[116]; P.cl_float = a[117]; P.ml_clear = a[118]; P.cu_cloud = a[119]; P.firn = a[120]; P.k_firn = a[121]; P.rho_firn = a[122]; P.c_ice = a[123]; P.lw_refl = a[124]; P.ent_loc = a[125]; P.ecc = a[126]; P.lam_peri = a[127]; P.liq_cold = a[128]; P.cw_qs = a[129]; P.ent_lcl = a[130]; P.sub_mix = a[131]; P.frost = a[132]; P.frost_x = a[133]; P.L_co2 = a[134]; P.T_fref = a[135]; P.alb_frost = a[136]; P.frost_cover = a[137]; P.frost_eps = a[138]; P.ice_settle = a[139]; P.ice_sheet = a[140]; P.cl_layers = (int)a[141]; P.bl_width = a[142]; P.ml_moist = a[143]; P.cb_dp = a[144]; P.cw_warm = a[145]; P.cb_self = a[146]; P.core = a[147]; P.core_ent = a[148]; P.ent_sc = 1; P.cong = a[149]; P.cong_ent = a[150]; P.det_l = a[151]; P.anv = a[152]; P.ice_cov = a[153]; P.re_sun = a[154]; P.cb_lift = a[155]; P.v_sun = a[156]; P.lw_sun = a[157]; P.cu_env = a[158]; P.cu_plume = a[159]; P.cu_prev = 0; P.hyb_n = (int)a[160]; P.pw0 = a[161]; P.deep_dp = a[162]; P.lat_det = a[163]; P.cu_norain = a[164]; P.ent_sh = a[165]; P.sh_dp = a[166]; P.melt_cap = a[167]; P.stab_edge = a[168]; P.rev_pl = a[169]; P.root_dil = a[170]; P.sort_b = a[171]; P.cb_grant = a[172]; P.shed_pl = a[173]; P.sort_mix = a[174]; P.zone_w = a[175]; P.edge_lin = a[176]; P.ent_zone = a[177]; P.cb_cap = a[178]; P.spec_sh = a[179]; P.det_zone = a[180]; P.lat_pl = a[181]; P.kk_auto = a[182]; P.ero_k = a[183]; P.c0_pl = a[184]; P.c0_bf = a[185]; P.ero_ft = a[186]; P.cr_lev = a[187]; P.re_nd = a[188]; P.re_ndl = a[189]; P.sw_mro = a[190]; P.det_ev = a[191]; P.st_kh = a[192]; P.st_max = a[193]; P.ent_lay = a[194]; P.dd_lfs = a[195]; P.fd_cp = a[196]; P.sea_snow = a[197]; P.k_snow = a[198]; P.rho_snow = a[199]; P.lw_mro = a[200]; P.zp_sig = a[201]; P.kz = -1; P.cvp = 0; P.ent_m = 1; P.ntr = P.cb_dp > 0 ? 1 : 0; P.kcl = -1; P.xf = 0; P.bl_room = (real)1e30; for (int j = 0; j < LMAX; j++) P.ths0[j] = P.ths[j] = a[202 + j];
   return P;
 }
 
@@ -448,8 +450,10 @@ __device__ real edge_q(int k, bool top, const real* mu, const real* th, const re
 // within ~0.5-1 g/kg of the mean (BOMEX's LES), not rh_crit's +-20% of saturation (~4 g/kg), a free-tropospheric layer's spread over the grid
 // cell. With rh_crit's width BOMEX's subcloud and cloud-base layers (RH ~0.9) took 17-33% cover in the first hour (LES 3% at most), their
 // condensate raining 6 mm/day and warming the lowest 2 km by ~1 K (#383); cumulus cloud there is the plumes' (their detrained condensate)
+// (#446) the first layer of the zone's physics rules: kz when zp_sig set it, else the dynamic zone's first layer
+#define KZ(P_, L_) ((P_).kz >= 0 ? (P_).kz : (L_) - (P_).hyb_n)
 __device__ void cloud_pdf(real qt, real qs, const Par& P, real& l, real& f, int k = -1) {
-  const real b = (P.zone_w > 0 && P.hyb_n > 0 && k >= 0 && k >= P.Lm1 + 1 - P.hyb_n ? P.zone_w : 1 - P.rh_crit) * qs, s = qt - qs;
+  const real b = (P.zone_w > 0 && P.hyb_n > 0 && k >= 0 && k >= KZ(P, P.Lm1 + 1) ? P.zone_w : 1 - P.rh_crit) * qs, s = qt - qs;
   if (s <= -b) { l = 0; f = 0; }
   else if (s >= b) { l = s; f = 1; }
   else { f = (s + b) / (2 * b); l = (s + b) * f / 2; }
@@ -549,7 +553,7 @@ __device__ real cloud_adjust(int k, const real* mu, real* th, real* q, real* cw,
   // K_E); the boundary layer's cloud is mixed by the zone's eddies. Everywhere, at 1e-4 /s with the shallow plume firing under them, the
   // decks' cloud effect fell to -7 W/m2 (CERES -61) and the global low cover to 0.06 (#411)
   if (P.ero_k > 0 && qse > 0 && l < cw[k] && !(P.ml_moist > 0 && k == P.Lm1 && P.bl_q > 0 && k > 0)
-      && !(P.ero_ft > 0 && P.hyb_n > 0 && k > P.Lm1 - P.hyb_n)) {
+      && !(P.ero_ft > 0 && P.hyb_n > 0 && k >= KZ(P, P.Lm1 + 1))) {
     const real a_ = fmax(f, cover_of(cw[k], mu[k], (real)1, P, qse));
     // (#402) at the IFS's convective K_E only where the column convected last step, a hundredth of it elsewhere (Tiedtke 1993's 1e-4 and 1e-6
     // /s): at 1e-4 everywhere APE's midlatitude and tropical layer clouds thinned, absorbed sunlight +20 W/m2, the TOA surplus 25-29 W/m2 (#400)
@@ -818,12 +822,12 @@ __device__ void plume_ascent(int bot, const real* mu, const real* th, real th0, 
           const real eps0_ = (shal ? (real)3.5e-3 : (real)1.75e-3) * ((real)1.3 - rh) * fs * fs * fs;
           // (ent_zone, #385: once saturated; below its condensation level the zone's thermal keeps the deep rate, #377's desert plume)
           const bool dry_ = P.ent_zone > 0 && !Fs && qp < (real)0.999 * (real)qsat_a((fast)(tp * ex), (fast)pl, P.ice_air);
-          const real eps_ = ((P.core > 0 || P.cong > 0) && !shal ? eps0_ * P.ent_sc : eps0_) * (shal || (P.hyb_n > 0 && k < L - P.hyb_n) || (Fs && !cb_) || dry_ ? (real)1 : P.ent_m);   // (#327: the member's)
+          const real eps_ = ((P.core > 0 || P.cong > 0) && !shal ? eps0_ * P.ent_sc : eps0_) * (shal || (P.hyb_n > 0 && k < KZ(P, L)) || (Fs && !cb_) || dry_ ? (real)1 : P.ent_m);   // (#327: the member's)
           // det_zone (#390): in the zone's layers shallow cumulus detrain as fast as they entrain or faster (BOMEX's LES: eps ~2e-3, delta ~3e-3 /m,
           // Siebesma & Cuijpers 1995; de Rooy et al. 2013), so their mass flux does not grow through the cloud layer. At the IFS's deep detrainment
           // the zone's plume grew ~1.7-fold to BOMEX's inversion at hour 1, and more entrainment (ent_zone, #385) grew it more: the closure's
           // mass and its compensating subsidence through the whole cloud layer rose with the dilution
-          const real del_ = P.det_zone > 0 && !shal && P.hyb_n > 0 && k >= L - P.hyb_n ? fmin((real)1, P.det_zone) * eps_ : fmin(eps_, (real)0.75e-4);
+          const real del_ = P.det_zone > 0 && !shal && P.hyb_n > 0 && k >= KZ(P, L) ? fmin((real)1, P.det_zone) * eps_ : fmin(eps_, (real)0.75e-4);
           const real fe_ = -expm1(-eps_ * dz), fd_ = -expm1(-del_ * dz);
           eps_now = eps_;
           qa[k] += Mp * fd_ * (qp - qen);
@@ -884,7 +888,7 @@ __device__ void plume_ascent(int bot, const real* mu, const real* th, real th0, 
         last = sortb(tpv - tev, pl, false);
         // (in the hybrid zone, still unsaturated, it goes on untested to the layer's top, #356: a dry thermal's last sub-level below its condensation
         // level stopped 97-99% of BOMEX's diluted plumes before the interface that sorting tests, #378)
-        if (!cb_ && P.hyb_n > 0 && k >= L - 1 - P.hyb_n && k > 0) last = true;
+        if (!cb_ && P.hyb_n > 0 && k >= KZ(P, L) - 1 && k > 0) last = true;
         real e_ = tpv - tev;
         if (cb_) { const real x_ = e_ / P.sort_b; e_ = P.sort_b * (x_ * (real)0.5 * erfc(-x_ * (real)0.70710678119) + exp((real)-0.5 * x_ * x_) * (real)0.39894228040); }
         sum += mu[k] / Mk * e_;
@@ -911,7 +915,7 @@ __device__ void plume_ascent(int bot, const real* mu, const real* th, real th0, 
     // (H3, #356) in the hybrid zone, below its condensation level the plume is a boundary-layer thermal (the zone's eddy diffusion is its
     // mixing): it goes on up untested, its buoyancy tested from where it saturates (cloud base); tested from the ground, 86% of the deep
     // plume's mass stopped below 870 hPa, a dry parcel against the slowly rising theta of the subcloud air
-    if (P.hyb_n > 0 && k >= L - 1 - P.hyb_n && k > 0) {
+    if (P.hyb_n > 0 && k >= KZ(P, L) - 1 && k > 0) {
       const real ptop_ = pt - P.grav * mu[k], Tp_ = tp * FPOW(ptop_ / P.p0, P.kappa);
       if (Tp_ > 160 && qp < (real)qsat_a((fast)Tp_, (fast)ptop_, P.ice_air)) { pt = ptop_; lift(pt); continue; }
     }
@@ -1323,6 +1327,14 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
   hyb_edges(L, th, P, mu);
   sliver_fit(L, mu, th, pib, P);
   if (P.cu_dth > 0 && L > 3) cu_edges(L, mu, th, q, P);
+  // zp_sig (#446): the first layer whose middle lies below zp_sig of the surface's pressure, at most the dynamic zone's depth
+  if (P.zp_sig > 0 && P.hyb_n > 0) {
+    real ps_ = 0, p_ = 0;
+    for (int k = 0; k < L; k++) ps_ += P.grav * mu[k];
+    int kz_ = L - 1;
+    for (int k = 0; k < L; k++) { if (p_ + (real)0.5 * P.grav * mu[k] >= P.zp_sig * ps_) { kz_ = k; break; } p_ += P.grav * mu[k]; }
+    P.kz = kz_ > L - P.hyb_n ? kz_ : L - P.hyb_n;
+  }
   real cl[LMAX], fc[LMAX], cwp[LMAX], eps0[LMAX], liq[LMAX], rei[LMAX], rel[LMAX];
   for (int k = 0; k < L; k++) { cl[k] = cloudy ? cloudw[(size_t)k * N + i] : (real)0; fc[k] = 0; }
 #ifdef VAPDIAG
@@ -1419,7 +1431,7 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
       int ks = -1; real jump = 0, pt_ = 0;
       for (int k = 0; k < L; k++) {
         const real pbk = pt_ + P.grav * mu[k];
-        if (k >= L - P.hyb_n && k > 0 && pt_ > 7e4 && th[k - 1] - th[k] > jump) { jump = th[k - 1] - th[k]; ks = k; }
+        if (k >= KZ(P, L) && k > 0 && pt_ > 7e4 && th[k - 1] - th[k] > jump) { jump = th[k - 1] - th[k]; ks = k; }
         pt_ = pbk;
       }
       if (ks >= 0 && fst > fc[ks]) {
@@ -2160,7 +2172,7 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
       for (int pass = 0; pass < 2; pass++) {
         real ptk = pi_;
         ksb = bot;
-        for (int k = bot - 1; k >= L - P.hyb_n && k >= 1; k--) {   // (the zone's layers only, not the transition layer over them)
+        for (int k = bot - 1; k >= KZ(P, L) && k >= 1; k--) {   // (the zone's layers only, not the transition layer over them)
           ptk -= P.grav * mu[k];
           const real Tk_ = th0d * FPOW(ptk / P.p0, P.kappa);
           if (Tk_ < 160 || q0d >= (real)qsat_a((fast)Tk_, (fast)ptk, P.ice_air)) break;
@@ -2248,7 +2260,7 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
       // layer 2-3 K toward its profile (#370). Classified by its first ascent, as the IFS's by its test parcel's cloud depth (200 hPa); in the
       // hybrid zone, a plume stopping in it and the extra entrainment in its layers only (taken through a 526 hPa transition layer in a cold
       // column at 61 S, the plume's mass grew ~e^15 and its vapor's books overflowed)
-      if (P.ent_sh > 0 && !(P.sort_b > 0) && kd >= 0 && pcb_ - ptd_ < P.sh_dp && (P.hyb_n <= 0 || kd >= L - P.hyb_n)) {
+      if (P.ent_sh > 0 && !(P.sort_b > 0) && kd >= 0 && pcb_ - ptd_ < P.sh_dp && (P.hyb_n <= 0 || kd >= KZ(P, L))) {
         P.ent_m = P.ent_sh;
 #ifdef VAPDIAG
         for (int k = 0; k < 3 * LMAX; k++) tpo_[k] = 0;

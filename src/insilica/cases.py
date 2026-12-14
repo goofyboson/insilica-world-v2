@@ -1265,3 +1265,4 @@ def earth10hi_build(g):
 PRESETS['earth10hi'] = dict(PRESETS['earth10h'], build=earth10hi_build, stress=[0.0] * (len(H4_STARS) + 3 + H4_N),
                             air=dict(PRESETS['earth10h']['air'], physics=dict(PRESETS['earth10h']['air']['physics'],
                                                                              theta_stars=list(H4_STARS) + [295.0, 285.0] + [305.0] * H4_N)))
+PRESETS['earth10hzi'] = dict(PRESETS['earth10hi'], ocean_init=woa_ocean, ocean=dict(PRESETS['earth10hz']['ocean']))   # (#447, trial) 18 air layers over the hybrid ocean

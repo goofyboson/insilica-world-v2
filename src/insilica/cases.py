@@ -1440,3 +1440,31 @@ PRESETS['earth10hzjs'] = dict(PRESETS['earth10hzji'], air=dict(PRESETS['earth10h
 PRESETS['earth10hzjw'] = dict(PRESETS['earth10hzjs'], ocean_init=lambda w: woa_ocean_ice(w, snow=(100.0, 30.0), cold=(271.35, 50.0)),
                               air=dict(PRESETS['earth10hzjs']['air'], physics=dict(PRESETS['earth10hzjs']['air']['physics'], sea_snow=1.0,
                                                                                    air_defs=['-DTFSEA=271.35', '-DICERAMP=1.0'])))
+
+
+# (#473, trial) the tests' Earth with its terrain-following zone in 12 layers of ~15-22 hPa (7 of 15-50 before) over the same lowest 22% of the mass:
+# over the decks the zone's top layers (809 / 856 / 897 hPa, 50 / 45 / 35 hPa thick) smeared the inversion over ~150 hPa (theta 292.3 -> 299.1 K from the
+# surface to 809 hPa, RH at most 0.80), and a deck's cloud lies in the ~200-300 m under it
+HF_N = 12
+HF_FRAC = tuple(x / 220.0 for x in (22.0, 21.0, 20.0, 19.0, 19.0, 18.0, 18.0, 18.0, 17.0, 17.0, 16.0, 15.0))
+
+
+def earth10hjz_build(g, n=HF_N, frac=HF_FRAC, top=HYB_TOP):
+    """earth10hj's start (its cold theta classes) with its terrain-following zone n layers of shares frac over the column's lowest `top` of its mass."""
+    global H4_N, H4_FRAC
+    keep = H4_N, H4_FRAC
+    H4_N, H4_FRAC = n, tuple(frac)
+    try:
+        return earth10hj_build(g)
+    finally:
+        H4_N, H4_FRAC = keep
+
+
+def _fine_zone(base, n=HF_N, frac=HF_FRAC):
+    air = base['air']
+    return dict(base, build=lambda g: earth10hjz_build(g, n, frac), stress=[0.0] * (len(H4_STARS) + 5 + n),
+                air=dict(air, hybrid=dict(air['hybrid'], n=n, frac=tuple(frac), plm=0),   # (the linear slabs grew a 2-layer theta mode over the ice sheets)
+                         physics=dict(air['physics'], theta_stars=list(H4_STARS) + [295.0, 285.0, 275.0, 265.0] + [305.0] * n, hyb_n=float(n))))
+
+
+PRESETS['earth10hzf'] = _fine_zone(PRESETS['earth10hzj'])

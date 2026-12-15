@@ -1378,3 +1378,9 @@ PRESETS['earth10hzo'] = _fine_theta(PRESETS['earth10hz'], HO_STARS)
 HK_STARS = (700.0, 500.0, 420.0, 380.0, 350.0, 330.0, 322.0, 315.0, 310.0, 305.0, 295.0, 285.0, 275.0, 265.0)
 PRESETS['earth10hk'] = _fine_theta(PRESETS['earth10h'], HK_STARS)      # (#454, trial) 22 air layers
 PRESETS['earth10hzk'] = _fine_theta(PRESETS['earth10hz'], HK_STARS)
+# (#460, trial) both moist free-tropospheric regions against AIRS resolved: the subtropical plumes stop just above the zone and their vapor
+# spreads through the 295-305 K layer (~660-775 hPa, 114 hPa thick at 20-40 deg), and the tropics' outflow through the 330-350 K layer
+# (#452): 300 K and 340 K added to the 20 layers' (22 layers)
+HP_STARS = (500.0, 380.0, 350.0, 340.0, 330.0, 322.0, 315.0, 310.0, 305.0, 300.0, 295.0, 285.0, 275.0, 265.0)
+PRESETS['earth10hp'] = _fine_theta(PRESETS['earth10h'], HP_STARS)      # (#460, trial) 22 air layers over the 3-layer ocean
+PRESETS['earth10hzp'] = dict(PRESETS['earth10hp'], ocean_init=woa_ocean, ocean=dict(PRESETS['earth10hz']['ocean']))   # (#460, trial) over the hybrid ocean

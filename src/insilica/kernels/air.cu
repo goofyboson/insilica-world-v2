@@ -1025,6 +1025,16 @@ __device__ void hyb_edges(int L, const real* th, Par& P, const real* mu = 0) {
   for (int j = L - 1 - P.hyb_n - (lin ? 1 : 0); j <= L - 2; j++) {
     if (j < 0) continue;
     real v = (real)0.5 * (th[j] + th[j + 1]);
+#ifdef EDGESKIP
+    // (#460, compiled only when on: -DEDGESKIP=<Pa>) the zone's top edge takes the first layer above it holding at least EDGESKIP Pa, not the
+    // class just above: with the 20 layers' cold classes (285/275/265 K) near-empty 1-2 hPa slivers over the subtropical zone, the mean of a 265 K
+    // sliver and the 296 K zone top put the edge at ~280 K, so the plume met a 16 K-too-cold top half and crossed the trade inversion
+    if (mu && j == L - 1 - P.hyb_n) {
+      int ku = j;
+      while (ku > 0 && P.grav * mu[ku] < (real)EDGESKIP) ku--;
+      v = (real)0.5 * (th[ku] + th[j + 1]);
+    }
+#endif
     if (lin) {
       int ku = j, kl = j + 1;
       while (ku > 0 && P.grav * mu[ku] < P.edge_lin) ku--;
@@ -3296,6 +3306,18 @@ extern "C" __global__ void lw_setup(int N, int L_in, const real* par, int NP, in
     // layer, made an inversion whose warm top cooled the layer away): the top layer isothermal; the others, tmode 2, at the
     // standard lapse rate (T ~ p^n, n = R 6.5 K/km / g = 0.190: on AFGL columns clear-sky OLR and surface down within 4 W/m^2
     // in 3 layers), tmode 1 at uniform theta (n = kappa), tmode 0 isothermal; vapor at uniform relative humidity by uniform theta
+#ifdef LWSLIV
+    // (#460, compiled only when on: -DLWSLIV=<Pa>) a layer holding under LWSLIV Pa (a near-empty theta class, kept at its class theta) is seen by
+    // the radiation at the mean theta of the nearest layers above and below holding more: the 20 layers' 265-285 K classes over the tropics
+    // were 1-2 hPa sheets at ~247 K among ~280 K air, opaque in water vapor's strong bands, heating 80-180 K/day and cooling the zone's
+    // top layer under them ~27 W/m^2
+    if (k > 0 && k < L - 1 && P.grav * mu[k] < (real)LWSLIV) {
+      int ku = k - 1, kl = k + 1;
+      while (ku > 0 && P.grav * mu[ku] < (real)LWSLIV) ku--;
+      while (kl < L - 1 && P.grav * mu[kl] < (real)LWSLIV) kl++;
+      th[k] = (mu[ku] * th[ku] + mu[kl] * th[kl]) / (mu[ku] + mu[kl]);
+    }
+#endif
     const real Tiso = pib[k] * th[k] / P.cp;
     auto Tad = [&](real p) -> real { return th[k] * FPOW(p / P.p0, P.kappa); };
     const real nT = tmode == 1 ? P.kappa : (real)0.190;

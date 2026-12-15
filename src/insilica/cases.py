@@ -1394,3 +1394,6 @@ PRESETS['earth10hzd'] = dict(PRESETS['earth10hzj'], thin_skip=1,
 # lower mean humidity aloft and its ice falls out; over 120 days from earth10hzd's third year the net 7.8 -> 4.6 W/m2, the clouds' -19.4 (CERES -17.9)
 PRESETS['earth10hzr'] = dict(PRESETS['earth10hzd'],
                              air=dict(PRESETS['earth10hzd']['air'], physics=dict(PRESETS['earth10hzd']['air']['physics'], rhc_top=0.7)))
+# (#469, trial) earth10hzd with the tropics' outflow resolved (#452's HO_STARS: theta every 5 K from 330 to 360 K and 370 K; 26 layers): over
+# earth10hzd the tropics' 300 hPa sits at 0.79-0.82 against AIRS's 0.36-0.41, the plumes' outflow spread through a 330-350 K layer ~211 hPa deep
+PRESETS['earth10hzdo'] = _fine_theta(PRESETS['earth10hzd'], HO_STARS)

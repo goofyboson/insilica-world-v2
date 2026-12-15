@@ -2335,6 +2335,10 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
       if (kd >= 0 && (A > 0 || mcs_ > 0)) {
         const real rise = thp - tstar(bot - 1, L, P);
         mc = fmin(A / (rise > 1 ? rise : (real)1), msub) * OMEXP(dt / P.tau_conv);
+#ifdef CAPDIAG
+        // (#465, diagnostic, compiled only when on: the closure's two arms, the buoyancy's A / rise and the subcloud mass it may take, kg/m^2)
+        if (dgo && mb == nmb - 1) { dgo[(size_t)(58 * L) * N + i] = A / (rise > 1 ? rise : (real)1); dgo[(size_t)(58 * L + 1) * N + i] = msub; }
+#endif
         // cb_grant (#379): in the hybrid zone, a plume that reaches its cloud carries at least Grant (2001)'s cloud-base mass flux rho a w*,
         // a = cb_grant, w* the surface's buoyancy flux through the whole subcloud layer (surface to the root's cloud base): the trade cumulus
         // layer is near neutral, so the buoyancy's relaxation moved ~0.0015 kg/m2/s into BOMEX's clouds against LES's ~0.03 (#379); the

@@ -23,6 +23,38 @@ Observations:
 - CERES EBAF Ed4.2 2001–2022 outgoing longwave and absorbed sunlight;
 - NSIDC 1991–2020 sea-ice extent (quoted).
 
+## The tests' Earth since SPEC #462 (`earth10hzj` from WOA23, its fourth year)
+
+This is the hybrid air in 20 layers over the hybrid ocean (17 layers), measured in the year after 3 coupled years from WOA23 (the Earth test's procedure).
+
+| Field | Mean (model / obs) | Bias | RMSE | Pattern corr | Typical CMIP5/6 |
+|---|---|---|---|---|---|
+| SST, ice-free sea 60°S–60°N (°C) | 19.87 / 20.53 | −0.66 | 2.25 | 0.976 | RMSE ~0.6–1.5 K |
+| Precipitation (mm/day) | 2.85 / 2.69 | +0.16 | 1.76 | 0.630 | r ~0.75–0.85 |
+| OLR (W/m²) | 230.1 / 240.5 | −10.4 | 15.3 | 0.925 | bias within a few W/m², r ~0.95–0.98 |
+| Clear-sky OLR (W/m²) | 254.1 / 268.3 | −14.2 | 16.0 | 0.983 | |
+| Absorbed sunlight (W/m²) | 238.4 / 241.5 | −3.1 | 22.9 | 0.960 | r ~0.95–0.98 |
+| Clear-sky absorbed (W/m²) | 290.3 / 287.2 | +3.1 | 25.3 | 0.953 | |
+| Clouds' net effect (W/m²) | −27.9 / −17.9 | −10.0 | 19.9 | 0.430 | |
+
+Sea ice: March north 13.9 Mkm² (NSIDC ~15.0), September south 6.8 (~18.6), September north 0 (~6.2).
+
+**Where the planet's +8 W/m² comes from**, by band (SPEC #468, #470, #471):
+- **40°S–40°N:** clear-sky OLR is 13–19 W/m² low, from upper-tropospheric vapor relative to temperature.
+- **Poleward of 50°:** clear-sky absorbed sunlight is 13–17 W/m² high. The seas lack ice; it's an ice–albedo loop.
+- **Partial offset:** the clouds cool 10 W/m² more than CERES.
+
+Started at the March equinox from WOA23, the Southern Ocean's first summer heats a 15–25 m mixed layer by +155–169 W/m². From then on its winters are too warm to freeze.
+
+**Trials, none adopted** (fourth year, same procedure):
+
+| Trial | Net (W/m²) | Notes |
+|---|---|---|
+| `earth10hzd` | +13.4 | IFS deep updraft; clouds −19.6, r 0.35 |
+| `earth10hzr` | +12.1 | adds ECHAM5's falling critical humidity; SST passes |
+| `earth10hzdo` | +13.5 | resolved outflow, 26 layers; tropical 300 hPa RH 0.8 → 0.6 |
+| `earth10hzjw` | — | sea-ice start, seawater freezing, snow, melt ramp: March north 11.1 Mkm², September south 0.2 |
+
 ## InSilica at n = 4 (~480 km cells), coupled equilibrium
 
 The three Earths: `earth10hj` is the tests' Earth since #455, with 20 hybrid air layers. `earth10h` has 16 hybrid air layers (#437).

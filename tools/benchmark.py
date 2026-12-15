@@ -101,7 +101,8 @@ def main(path, days=365):
     import os
     if os.environ.get('BENCH_SAVE'):                       # (the annual maps and the observations on the cells, for regional study)
         np.savez(os.environ['BENCH_SAVE'], lat=lat, lon=lon, land=land, area=A, sst=sst, rain=acc['rain'], olr=acc['olr'], sw=acc['sw'],
-                 gpcp=gpcp(g), rlut=ceres('rlut', g), asw=ceres('rsdt', g) - ceres('rsut', g))
+                 olrc=acc['olrc'], swc=acc['swc'], gpcp=gpcp(g), rlut=ceres('rlut', g), asw=ceres('rsdt', g) - ceres('rsut', g),
+                 rlutcs=ceres('rlutcs', g), aswc=ceres('rsdt', g) - ceres('rsutcs', g))
     import os
     wf = os.environ.get('BENCH_WOA') or (ROOT / 'tests' / 'data' / 'woa23_sst_n4.npz' if g.N < 20000 else None)   # (another grid's WOA23 cell means: tools/woa_sst.py at its n)
     woa = np.load(wf)['sst'] if wf else None

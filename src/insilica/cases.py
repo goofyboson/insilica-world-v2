@@ -1390,3 +1390,7 @@ PRESETS['earth10hzp'] = dict(PRESETS['earth10hp'], ocean_init=woa_ocean, ocean=d
 # only among themselves and ran away, 85 -> 3500 m/s in 15 ticks; thin_wind 300 kg/m2 only postponed it to the fourth year)
 PRESETS['earth10hzd'] = dict(PRESETS['earth10hzj'], thin_skip=1,
                              air=dict(PRESETS['earth10hzj']['air'], physics=dict(PRESETS['earth10hzj']['air']['physics'], deep_dp=20000.0)))
+# (#468, trial) earth10hzd with ECHAM5's critical humidity falling with height (rhc_top 0.7, #451; Lohmann & Roeckner 1996): cirrus forms at a
+# lower mean humidity aloft and its ice falls out; over 120 days from earth10hzd's third year the net 7.8 -> 4.6 W/m2, the clouds' -19.4 (CERES -17.9)
+PRESETS['earth10hzr'] = dict(PRESETS['earth10hzd'],
+                             air=dict(PRESETS['earth10hzd']['air'], physics=dict(PRESETS['earth10hzd']['air']['physics'], rhc_top=0.7)))

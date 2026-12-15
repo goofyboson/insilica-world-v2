@@ -621,9 +621,16 @@ extern "C" __global__ void xch_edge(int N, int E, int L, const real* wx, const r
       if (hm >= hthin) continue;
       real w = (hthin - hm) / (hthin - floor_);
       if (w > 1) w = 1;
+      int ka = k - 1, kb = k + 1;
+#ifdef THINSKIP
+      // (#467, compiled only when on) the nearest layers above and below holding hthin or more, not the next ones: over the Iranian plateau
+      // three stacked floor-mass classes (275-305 K, 0.98 hPa each) shared only among themselves and ran away, 85 -> 3500 m/s in 15 ticks
+      while (ka > 0 && hn[ka] < hthin) ka--;
+      while (kb < L - 1 && hn[kb] < hthin) kb++;
+#endif
       real hs = 0, ms = 0;
-      if (k > 0) { hs += hn[k - 1]; ms += hn[k - 1] * un[k - 1]; }
-      if (k + 1 < L) { hs += hn[k + 1]; ms += hn[k + 1] * un[k + 1]; }
+      if (ka >= 0) { hs += hn[ka]; ms += hn[ka] * un[ka]; }
+      if (kb < L) { hs += hn[kb]; ms += hn[kb] * un[kb]; }
       if (hs <= 0) continue;
       // at most to the joint mean of the layer and its neighbours (V2-6b): a layer thin in one cell but heavy at the edge (the boundary
       // layer at a coast, 1,232 against 17 kg/m^2) otherwise paid its momentum change out of a nearly empty neighbour, 245 m/s in one step
@@ -631,8 +638,8 @@ extern "C" __global__ void xch_edge(int N, int E, int L, const real* wx, const r
       const real du = w * (ms / hs - un[k]);
       un[k] += du;
       const real dn = hn[k] * du / hs;
-      if (k > 0) un[k - 1] -= dn;
-      if (k + 1 < L) un[k + 1] -= dn;
+      if (ka >= 0) un[ka] -= dn;
+      if (kb < L) un[kb] -= dn;
     }
   real k1 = 0;
   for (int k = 0; k < L; k++) {

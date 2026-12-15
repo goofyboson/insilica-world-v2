@@ -34,7 +34,7 @@ DIV_DAMP = 0.1              # divergence damping of the fast mode (decision #28)
 
 class Layers:
     def __init__(self, dg, layers=1, b=None, grav=GRAV, gprime=(), drag=0.0, stress=0.0, nu4=0.0, floor=1.0, rotation=1.0,
-                 div_damp=DIV_DAMP, air=None, vmix=0.0, thin=2.0, wall=None, thin_wind=0.0, shelf=0.0, vmix_cd=0.0, shelf_bed=False, flux_force=False, ri_mix=0.0, iface=0.0):
+                 div_damp=DIV_DAMP, air=None, vmix=0.0, thin=2.0, wall=None, thin_wind=0.0, shelf=0.0, vmix_cd=0.0, shelf_bed=False, flux_force=False, ri_mix=0.0, iface=0.0, thin_skip=0):
         """air: None for Boussinesq (ocean-like) layers, h in m; or a dict for air layers, h the layer's mass per area
         (kg/m²) with a potential temperature θ per layer passed to step() (decision #32). The fast mode then runs on
         the column mass with each cell's own coefficient Gc = R·T_s/μ (decision #37), at √(R·T_s). thin: the PV flux's cap on a
@@ -96,6 +96,8 @@ class Layers:
         self.k = {n: k(n) for n in ('lay_eta', 'lay_ubar', 'lay_bern', 'air_bern', 'air_gfast', 'lay_slow', 'bt_eta', 'bt_u', 'lay_flux', 'lay_scale',
                                     'lay_limit', 'lay_h', 'lay_u', 'xch_cell', 'xch_edge', 'lay_vmix', 'lay_rimix', 'iface_lap', 'iface_flux', 'iface_heat', 'vmix_heat', 'lay_edge_hq',
                                     'air_stiff', 'af_muphi', 'af_u', 'af_flux', 'lay_mask', 'lay_onbed', 'hyb_pgf')}
+        if thin_skip:                       # (#467) the thin layers' wind shared with the nearest layers holding mass (compiled only when on)
+            self.k['xch_edge'] = dg.kernel('xch_edge', 'layers.cu', ('-DTHINSKIP',))
         # lay_slow's gathers: each edge's (h_e, u, q_e) per layer packed together, and the PV weights, 32-bit when mixed (#106)
         self.pk = cp.zeros(3 * layers * dg.E, dtype=cp.float32 if dg.mixed else dg.dtype)
         self.wf = dg.w.astype(cp.float32) if dg.mixed else dg.w

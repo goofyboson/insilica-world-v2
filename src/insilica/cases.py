@@ -1384,3 +1384,9 @@ PRESETS['earth10hzk'] = _fine_theta(PRESETS['earth10hz'], HK_STARS)
 HP_STARS = (500.0, 380.0, 350.0, 340.0, 330.0, 322.0, 315.0, 310.0, 305.0, 300.0, 295.0, 285.0, 275.0, 265.0)
 PRESETS['earth10hp'] = _fine_theta(PRESETS['earth10h'], HP_STARS)      # (#460, trial) 22 air layers over the 3-layer ocean
 PRESETS['earth10hzp'] = dict(PRESETS['earth10hp'], ocean_init=woa_ocean, ocean=dict(PRESETS['earth10hz']['ocean']))   # (#460, trial) over the hybrid ocean
+# (#467, trial) earth10hzj with the IFS's deep updraft (deep_dp, #362: a plume is deep only over 200 hPa of cloud; the deep plume fired in every
+# sea column and moved more mass over the trade seas, 0.022 kg/m2/s at 10-30 deg, than in the deep tropics, #465) and the thin layers' shared wind
+# with the nearest layers holding mass (thin_skip: with deep_dp the 275-305 K classes' stacked 1 hPa floors over the Iranian plateau shared
+# only among themselves and ran away, 85 -> 3500 m/s in 15 ticks; thin_wind 300 kg/m2 only postponed it to the fourth year)
+PRESETS['earth10hzd'] = dict(PRESETS['earth10hzj'], thin_skip=1,
+                             air=dict(PRESETS['earth10hzj']['air'], physics=dict(PRESETS['earth10hzj']['air']['physics'], deep_dp=20000.0)))

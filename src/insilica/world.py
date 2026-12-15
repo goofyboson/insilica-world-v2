@@ -111,7 +111,7 @@ class World:
                            vmix=P.get('vmix', spec.get('vmix', 0.0)),
                            ri_mix=P.get('ri_mix', spec.get('ri_mix', 0.0)),
                            iface=visc4(self.grid, P.get('iface_U', spec.get('iface_U', IFACE_U if spec.get('air') else 0.0))),
-                           thin_wind=P.get('thin_wind', spec.get('thin_wind', THIN_WIND if spec.get('air') else 0.0)),
+                           thin_wind=P.get('thin_wind', spec.get('thin_wind', THIN_WIND if spec.get('air') else 0.0)), thin_skip=int(P.get('thin_skip', spec.get('thin_skip', 0))),
                            shelf=P.get('shelf', spec.get('shelf', 0.0)),
                            flux_force=P.get('flux_force', spec.get('flux_force', 0)))   # (V2-7, #253; off by default)   # (air, V2-6b: a layer squeezed below it over terrain loses its pressure force, as the sea's over its floor, #97)
         self.dynamics = P.get('dynamics', spec.get('dynamics', True))

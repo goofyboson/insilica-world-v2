@@ -95,6 +95,10 @@ def main(path, days=365):
     for k in acc:
         acc[k] /= n
     sst = acc['sst'] - 273.15
+    import os
+    if os.environ.get('BENCH_SAVE'):                       # (the annual maps and the observations on the cells, for regional study)
+        np.savez(os.environ['BENCH_SAVE'], lat=lat, lon=lon, land=land, area=A, sst=sst, rain=acc['rain'], olr=acc['olr'], sw=acc['sw'],
+                 gpcp=gpcp(g), rlut=ceres('rlut', g), asw=ceres('rsdt', g) - ceres('rsut', g))
     woa = np.load(ROOT / 'tests' / 'data' / 'woa23_sst_n4.npz')['sst'] if g.N < 20000 else None
     rows = []
     if woa is not None:

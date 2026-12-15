@@ -1397,3 +1397,46 @@ PRESETS['earth10hzr'] = dict(PRESETS['earth10hzd'],
 # (#469, trial) earth10hzd with the tropics' outflow resolved (#452's HO_STARS: theta every 5 K from 330 to 360 K and 370 K; 26 layers): over
 # earth10hzd the tropics' 300 hPa sits at 0.79-0.82 against AIRS's 0.36-0.41, the plumes' outflow spread through a 330-350 K layer ~211 hPa deep
 PRESETS['earth10hzdo'] = _fine_theta(PRESETS['earth10hzd'], HO_STARS)
+
+
+def woa_ocean_ice(w, north=(45.0, 3.0, 1.0, 0.0, 2.0), south=(-60.0, -1.5, 0.6), snow=None, cold=None):
+    """(#470) woa_ocean, and the sea ice of the March equinox the run starts at: where WOA23's annual surface water is colder than a threshold
+    poleward of a latitude, ice of a thickness (m): the north poleward of 45N under 3 C 1 m, under 0 C 2 m (13.3 Mkm2 at n = 4; NSIDC's March
+    ~15), the south poleward of 60S under -1.5 C 0.6 m (3.8 Mkm2; NSIDC's March ~3). Started ice-free at the equinox, the Arctic spent its first summer open and its autumn cooling mixed the
+    halocline down to ~110 m (31.3 -> 32.6 psu at 5 m), and its ice never recovered."""
+    import cupy as cp
+    import h5py
+    from .grid import CACHE_DIR
+    woa_ocean(w)
+    ft = h5py.File(CACHE_DIR / 'woa23' / 'woa23_decav91C0_t00_01.nc', 'r')
+    T0 = ft['t_an'][0, 0].astype(float); T0[T0 > 1e3] = np.nan
+    la, lo = np.radians(ft['lat'][:]), np.radians(ft['lon'][:]); LA, LO = np.meshgrid(la, lo, indexing='ij'); ok = np.isfinite(T0)
+    pts = np.stack([np.cos(LA) * np.cos(LO), np.cos(LA) * np.sin(LO), np.sin(LA)], -1)[ok]
+    g = w.grid
+    xyz = np.stack([np.cos(g.lat) * np.cos(g.lon), np.cos(g.lat) * np.sin(g.lon), np.sin(g.lat)], 1)
+    near = np.concatenate([cp.asnumpy(cp.argmax(cp.asarray(xyz[a:a + 2048]) @ cp.asarray(pts).T, axis=1)) for a in range(0, g.N, 2048)])
+    sst = T0[ok][near]; lat = np.degrees(g.lat); sea = w.land.get() < 0.5 if w.land is not None else np.ones(g.N, bool)
+    th = np.zeros(g.N)
+    th[sea & (lat > north[0]) & (sst < north[1])] = north[2]
+    th[sea & (lat > north[0]) & (sst < north[3])] = north[4]
+    th[sea & (lat < south[0]) & (sst < south[1])] = south[2]
+    w.ice[...] = cp.asarray(th * float(w.physics.p['rho_ice']))
+    if cold is not None:                                       # (the water under it at its freezing point to `cold[1]` m: WOA23's annual surface
+        sea_ = w.sea; hh = sea_.h.get(); T = sea_.T.get(); top = np.cumsum(hh, 0) - hh   # holds the summer's, 0.8 K over freezing under the Arctic's ice)
+        for k in range(hh.shape[0]):
+            sel = (th > 0) & (top[k] < cold[1])
+            T[k, sel] = np.minimum(T[k, sel], cold[0])
+        sea_.T[...] = cp.asarray(T)
+    if snow and getattr(w, 'snow', None) is not None:          # (and its snow, kg/m^2 inside the ice's mass: March's ~30 cm in the north, ~10 cm south)
+        sn = np.where(th > 0, np.where(lat > 0, snow[0], snow[1]), 0.0)
+        w.snow[...] = cp.asarray(np.minimum(sn, th * float(w.physics.p['rho_ice'])))
+
+
+# (#470, trials) earth10hzj started with March's sea ice (woa_ocean_ice), and with it the sea freezing at seawater's point (-DTFSEA=271.35)
+PRESETS['earth10hzji'] = dict(PRESETS['earth10hzj'], ocean_init=woa_ocean_ice)
+PRESETS['earth10hzjs'] = dict(PRESETS['earth10hzji'], air=dict(PRESETS['earth10hzj']['air'],
+                              physics=dict(PRESETS['earth10hzj']['air']['physics'], air_defs=['-DTFSEA=271.35'])))
+# (#470, trial) and the snow on it (sea_snow, #439; 100 / 30 kg/m^2 at the start), and the sea ice darkening only within 1 K of melting (-DICERAMP)
+PRESETS['earth10hzjw'] = dict(PRESETS['earth10hzjs'], ocean_init=lambda w: woa_ocean_ice(w, snow=(100.0, 30.0), cold=(271.35, 50.0)),
+                              air=dict(PRESETS['earth10hzjs']['air'], physics=dict(PRESETS['earth10hzjs']['air']['physics'], sea_snow=1.0,
+                                                                                   air_defs=['-DTFSEA=271.35', '-DICERAMP=1.0'])))

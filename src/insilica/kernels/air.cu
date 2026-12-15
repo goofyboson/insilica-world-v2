@@ -1559,6 +1559,15 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
                        : pcov * P.alb + (1 - pcov) * (P.alb_dry + (P.alb_wet - P.alb_dry) * wet / soilcap[i]);
   const real warm = fmax((real)0, fmin((real)1, (Tsa - P.Tf + P.alb_ramp) / P.alb_ramp));
   real alb_i = P.alb_ice + (P.alb_ice_melt - P.alb_ice) * warm;
+#ifdef ICERAMP
+  // (#470, compiled only when on: -DICERAMP=<K>) sea ice (and the snow on it) darkens only within ICERAMP of melting, as CICE's melt onset
+  // (its surface within ~1 K of 0 C), not over alb_ramp's 10 K of air (land's snow): with May's air at -1.6 C the Arctic's ice sat at 0.53
+  // and absorbed 105-162 W/m^2 of sunlight in May-July against ~70-90 observed, melting 1.9 m in three months
+  const real warm_s = isl ? warm : fmax((real)0, fmin((real)1, (Tsa - P.Tf + (real)ICERAMP) / (real)ICERAMP));
+  if (!isl) alb_i = P.alb_ice + (P.alb_ice_melt - P.alb_ice) * warm_s;
+#else
+  const real warm_s = warm;
+#endif
   if (isl) {
     const real fs = fmin((real)1, snow[i] / P.snow_cover);
     alb_i = fs * (P.alb_snow + (P.alb_snow_melt - P.alb_snow) * warm) + (1 - fs) * P.alb_glacier;
@@ -1567,7 +1576,7 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
   const bool ssn = moist && !isl && snow && P.sea_snow > 0;
   if (ssn) {
     const real fs = fmin((real)1, snow[i] / P.snow_cover);
-    alb_i = fs * (P.alb_snow + (P.alb_snow_melt - P.alb_snow) * warm) + (1 - fs) * alb_i;
+    alb_i = fs * (P.alb_snow + (P.alb_snow_melt - P.alb_snow) * warm_s) + (1 - fs) * alb_i;
   }
   const real fsee = isl && lc ? fice * lc[5 * N + i] : fice;    // (#132: the ice the cover lets show)
   real alb = fsee * alb_i + (1 - fsee) * alb0;
@@ -1839,10 +1848,17 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
   if (moist) {
     m_ice -= melt_top * dt / P.Lf;
     if (m_ice < 0) { Tn += -m_ice * P.Lf / Cw; m_ice = 0; }   // more top melt than ice: the rest warms the slab
-    if (Tn < P.Tf) { if (!isl) { m_ice += (P.Tf - Tn) * Cw / P.Lf; Tn = P.Tf; } }
+#ifdef TFSEA
+    // (#470, compiled only when on: -DTFSEA=<K>) the sea freezes, and its ice melts from below, at seawater's freezing point (~271.35 K at
+    // 34 psu), not fresh water's: held at 273.15 K the water under the Arctic's ice stayed at 0 C through the winter, 1.8 K over WOA23's
+    const real Tfz = isl ? P.Tf : (real)TFSEA;
+#else
+    const real Tfz = P.Tf;
+#endif
+    if (Tn < Tfz) { if (!isl) { m_ice += (Tfz - Tn) * Cw / P.Lf; Tn = Tfz; } }
     else if (m_ice > 0) {
-      const real m = (Tn - P.Tf) * Cw / P.Lf;
-      if (m <= m_ice) { m_ice -= m; Tn = P.Tf; } else { Tn = P.Tf + (m - m_ice) * P.Lf / Cw; m_ice = 0; }
+      const real m = (Tn - Tfz) * Cw / P.Lf;
+      if (m <= m_ice) { m_ice -= m; Tn = Tfz; } else { Tn = Tfz + (m - m_ice) * P.Lf / Cw; m_ice = 0; }
     }
     ice[i] = m_ice;
     if (ssn) snow[i] = fmax((real)0, fmin(snow[i] - melt_top * dt / P.Lf, m_ice));   // (#439) the top melt takes the snow first

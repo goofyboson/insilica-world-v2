@@ -184,17 +184,21 @@ def test_longwave(record):
     assert ok
 
 
-EARTH_PRESET = os.environ.get('INSILICA_EARTH', 'earth10hj')   # (#455, owner 2026-12-14: 'Adopt, keep tracing': the hybrid air in 20 layers, theta every 10 K down to 265 K; #406: another preset by INSILICA_EARTH, earth10 the old default)
-EARTH_SPIN_YEARS = 3                             # coupled years before the asynchronous cycles (#117)
-EARTH_CYCLES = (5, 20)                           # (1 coupled year + 20 ocean-only years) × 5, then a coupled year: the thermocline at equilibrium (#107, #117)
+EARTH_PRESET = os.environ.get('INSILICA_EARTH', 'earth10hzj')  # (#462, owner 2026-12-15: 'Yes, switch it': the hybrid air in 20 layers over the hybrid ocean, started from WOA23; #455: earth10hj over the 3-layer ocean; #406: another preset by INSILICA_EARTH)
+EARTH_SPIN_YEARS = 3                             # coupled years from the start (#117; since #462 from WOA23's ocean)
+EARTH_CYCLES = (0, 0)                            # (#462) no asynchronous cycles: the spin-up stored the planet's imbalance in a thermocline 6-20 K warm and lost the sea's skill (#458, #461); before, (1 coupled + 20 ocean-only years) x 5, then a coupled year (#107, #117)
+OLD_CYCLES = (5, 20)                             # (the asynchronous equilibrium, still TIDES' earth10)
 
 
-def _earth_equilibrium():
+def _earth_equilibrium(preset=None, cycles=None):
     from insilica import spinup
-    w = World(4, EARTH_PRESET)                 # (#310: earth10, earth9 with a cloud-base layer above the mixed layer, #308-#309; #260: earth9, earth8's cloud layer split at 295 K, cl_layers 3; #264: bl_width 0.1; #248: earth8, the 305-330 K layer split at 315 K, with the flux-consistent wind #247; #254: and force #253; #257: cl_layers 2) the seven-layer earth: its boundary layer a layer of its own (#125), its stratosphere two (#129), a cumulus layer (#142), the free troposphere split at 330 K (#153)
+    preset, cycles = preset or EARTH_PRESET, cycles or EARTH_CYCLES
+    w = World(4, preset)                       # (#462: the tests' Earth, WOA23's ocean and 3 coupled years; #310 ... #125: the earlier Earths, their layers in SPEC)
     year = int(round(365 * 86400 / w.dt))
     w.step(EARTH_SPIN_YEARS * year)
-    spinup.spin_up(w, *EARTH_CYCLES)
+    if cycles[0] == 0:
+        return w
+    spinup.spin_up(w, *cycles)
     return w.step(year)
 EARTH_BUDGET = dict(sun=240.0, olr=239.0, olrc=266.0, lwdn=342.0, sws=161.0)   # Wild et al. 2013, CERES EBAF (W/m²)
 # WINDS (SPEC #126): NCEP-NCAR Reanalysis 1, monthly long-term means 1991-2020 (NOAA PSL), annual zonal means in 10°
@@ -253,7 +257,7 @@ def test_earth_budget(record):
     err = {k: m[k] / EARTH_BUDGET[k] - 1 for k in m}
     names = dict(sun='absorbed sunlight', olr='OLR', olrc='clear-sky OLR', lwdn='surface longwave down', sws='surface sunlight')
     ok = all(abs(e) <= 0.05 for e in err.values())
-    record('EARTH', f'{EARTH_PRESET}, n = 4, at equilibrium ({EARTH_SPIN_YEARS} coupled years, {EARTH_CYCLES[0]} × (1 coupled + {EARTH_CYCLES[1]} ocean-only), 1 coupled; the next year): ' + '; '.join(f'{names[k]} {m[k]:.1f} against {EARTH_BUDGET[k]:.0f} ({err[k] * 100:+.1f}%)' for k in m)
+    record('EARTH', f'{EARTH_PRESET}, n = 4, ' + (f'({EARTH_SPIN_YEARS} coupled years from the start' if EARTH_CYCLES[0] == 0 else f'at equilibrium ({EARTH_SPIN_YEARS} coupled years, {EARTH_CYCLES[0]} × (1 coupled + {EARTH_CYCLES[1]} ocean-only), 1 coupled') + '; the next year): ' + '; '.join(f'{names[k]} {m[k]:.1f} against {EARTH_BUDGET[k]:.0f} ({err[k] * 100:+.1f}%)' for k in m)
            + f'; net {m["sun"] - m["olr"]:+.1f}',
            'each within 5%', ok)
 

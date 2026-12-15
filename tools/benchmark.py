@@ -70,7 +70,8 @@ def score(m, o, A, mask):
 
 
 def main(path, days=365):
-    w = World.load(path)
+    import json, os
+    w = World.load(path, physics=json.loads(os.environ.get('BENCH_PHY', '{}')) or None)   # (physics settings over the state's, for sensitivity runs)
     g = w.grid
     A = g.areaCell
     lat, lon = np.degrees(g.lat), np.degrees(g.lon) % 360
@@ -78,7 +79,7 @@ def main(path, days=365):
     p = w.physics
     day = int(round(86400 / w.dt))
     rho_ice = float(p.p['rho_ice'])
-    acc = {k: np.zeros(g.N) for k in ('sst', 'rain', 'olr', 'sw')}
+    acc = {k: np.zeros(g.N) for k in ('sst', 'rain', 'olr', 'sw', 'olrc')}
     ice = np.zeros((12, g.N))
     n = 0
     t0 = float(w.time.ravel()[0]) / 86400
@@ -90,6 +91,7 @@ def main(path, days=365):
             acc['rain'] += p.rain.get() * 86400
             acc['olr'] += p.olr.get()
             acc['sw'] += p.sw_abs.get()
+            acc['olrc'] += (p.olr + p.cloudo[w.L + 2]).get()      # (clear-sky: the OLR plus the clouds' longwave effect, as tools/toa.py)
         mo = int(((79 + t0 + d) % 365) / 365 * 12)          # (the calendar month: day 0 the March equinox, day 79)
         ice[mo] += w.ice.get() / rho_ice / max(1, 1)
     for k in acc:
@@ -99,12 +101,15 @@ def main(path, days=365):
     if os.environ.get('BENCH_SAVE'):                       # (the annual maps and the observations on the cells, for regional study)
         np.savez(os.environ['BENCH_SAVE'], lat=lat, lon=lon, land=land, area=A, sst=sst, rain=acc['rain'], olr=acc['olr'], sw=acc['sw'],
                  gpcp=gpcp(g), rlut=ceres('rlut', g), asw=ceres('rsdt', g) - ceres('rsut', g))
-    woa = np.load(ROOT / 'tests' / 'data' / 'woa23_sst_n4.npz')['sst'] if g.N < 20000 else None
+    import os
+    wf = os.environ.get('BENCH_WOA') or (ROOT / 'tests' / 'data' / 'woa23_sst_n4.npz' if g.N < 20000 else None)   # (another grid's WOA23 cell means: tools/woa_sst.py at its n)
+    woa = np.load(wf)['sst'] if wf else None
     rows = []
     if woa is not None:
         rows.append(('SST (K), ice-free sea 60S-60N', score(sst, woa, A, ~land & (abs(lat) < 60))))
     rows.append(('precipitation (mm/day)', score(acc['rain'], gpcp(g), A, np.ones(g.N, bool))))
     rows.append(('OLR (W/m2)', score(acc['olr'], ceres('rlut', g), A, np.ones(g.N, bool))))
+    rows.append(('clear-sky OLR (W/m2)', score(acc['olrc'], ceres('rlutcs', g), A, np.ones(g.N, bool))))
     rows.append(('absorbed sunlight (W/m2)', score(acc['sw'], ceres('rsdt', g) - ceres('rsut', g), A, np.ones(g.N, bool))))
     print(f'{Path(path).name}: {days} days; n = {g.n if hasattr(g, "n") else "?"}, {w.L} air layers, {w.sea.L} ocean layers')
     print(f'{"field":32s} {"model":>8s} {"obs":>8s} {"bias":>7s} {"RMSE":>7s} {"corr":>6s} {"sd ratio":>8s}')

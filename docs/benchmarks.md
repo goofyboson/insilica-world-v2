@@ -52,6 +52,35 @@ Sea-ice extent (Mkm², >0.1 m; NSIDC 1991–2020):
 | September | north | 0.0 | 0.0 | 0.0 | ~6.2 |
 | September | south | 3.0 | 0.0 | 0.6 | ~18.6 |
 
+## Started from the observed ocean (`earth10hzj`, 3 coupled years from WOA23)
+
+Here the hybrid air in 20 layers runs over the hybrid ocean (17 layers) started from WOA23. After three coupled years, the next year scores:
+
+| Field | Mean (model / obs) | Bias | RMSE | Pattern corr | SD ratio |
+|---|---|---|---|---|---|
+| SST, ice-free sea 60°S–60°N (°C) | 19.87 / 20.53 | −0.66 | 2.25 | 0.976 | 0.83 |
+| Precipitation (mm/day) | 2.85 / 2.69 | +0.16 | 1.76 | 0.630 | 1.13 |
+| OLR (W/m²) | 230.1 / 240.5 | −10.4 | 15.3 | 0.925 | 0.92 |
+| Clear-sky OLR (W/m²) | 254.1 / 268.3 | −14.2 | 16.0 | 0.983 | 0.83 |
+| Absorbed sunlight (W/m²) | 238.4 / 241.5 | −3.1 | 22.9 | 0.960 | 0.91 |
+
+More results from this run:
+
+- **Cold tongue:** 26.55 °C against WOA23's 26.11.
+- **Thermocline (150–700 m):** within +0.9 K in the tropics.
+- **Sea ice:** March north 13.9 Mkm² (NSIDC ~15.0).
+- **Top of atmosphere:** the planet gains +8.3 W/m².
+
+The sea is near the observed one, and the air's longwave is the error:
+
+- Clear-sky OLR is 14 W/m² low. CERES's clear-sky is the clear scenes' own, a few W/m² above a model's clouds-removed clear-sky.
+- The clouds' longwave effect is 24.0 W/m², against CERES's 27.8.
+- Against AIRS, the free troposphere is too moist at 600–700 hPa poleward of 20° (relative humidity ~0.55 against ~0.35) and at 300–400 hPa
+  in the deep tropics (0.8 against 0.4).
+
+At the "equilibria" in the table above, the accelerated spin-up has stored this imbalance in a thermocline 6–20 K too warm. That warm
+thermocline erased the cold tongue (SPEC #458).
+
 ## Published models, for comparison (approximate)
 
 These are typical values for the CMIP5 and CMIP6 coupled models, taken from the multi-model evaluations: Bock et al. 2020, *JGR

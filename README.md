@@ -11,6 +11,8 @@ A planet simulator with two moving ocean layers and three moving air layers, run
   JavaScript version (Stages 1–3c), kept as the reference.
 
 ## Current status
+**V2-7c, overnight 2026-12-14/15 (SPEC #460, #461).** Started from WOA23, the hybrid air and ocean (`earth10hzj`) pass EARTH, RAIN and SST in their third coupled year (SST bias −0.33 K, rms 2.34 K); the accelerated spin-up instead stores the planet's +5 to +8 W/m² in the thermocline and loses that skill. The air's clear sky traps ~10 W/m² too much (relative humidity too high for the temperature); every cloud and convection change tried traded it for sunlight.
+
 **V2-7c: benchmarks against published models (SPEC #457, #458, 2026-12-14).** `tools/benchmark.py` scores a year as CMIP evaluations do ([docs/benchmarks.md](docs/benchmarks.md)): the tests' Earth has SST RMSE 3.27 K (pattern r 0.949), precipitation r 0.550, OLR r 0.892 (typical CMIP5/6: ~1 K, ~0.8, ~0.96). The largest regional error, a cold tongue 4 K warm, traces to a thermocline 6–20 K warm, which comes from the spin-up's states still taking up the planet's +3.6 to +6.4 W/m² imbalance.
 
 **V2-7c: the tests' Earth is now `earth10hj` (SPEC #455, 2026-12-14)**, the hybrid air in 20 layers (θ every 10 K down to 265 K). Its Earth test: EARTH, RAIN and OBSERVED SEA pass; SST fails on its bias (+2.10 K, rms 3.79 K); WINDS fails on the stratosphere above 380 K (a known failure, being traced, #454). The planet's remaining +3.6 W/m² is the free troposphere's excess vapor against AIRS (#449–#452).

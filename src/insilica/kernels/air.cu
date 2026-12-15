@@ -3307,16 +3307,11 @@ extern "C" __global__ void lw_setup(int N, int L_in, const real* par, int NP, in
     // standard lapse rate (T ~ p^n, n = R 6.5 K/km / g = 0.190: on AFGL columns clear-sky OLR and surface down within 4 W/m^2
     // in 3 layers), tmode 1 at uniform theta (n = kappa), tmode 0 isothermal; vapor at uniform relative humidity by uniform theta
 #ifdef LWSLIV
-    // (#460, compiled only when on: -DLWSLIV=<Pa>) a layer holding under LWSLIV Pa (a near-empty theta class, kept at its class theta) is seen by
-    // the radiation at the mean theta of the nearest layers above and below holding more: the 20 layers' 265-285 K classes over the tropics
-    // were 1-2 hPa sheets at ~247 K among ~280 K air, opaque in water vapor's strong bands, heating 80-180 K/day and cooling the zone's
-    // top layer under them ~27 W/m^2
-    if (k > 0 && k < L - 1 && P.grav * mu[k] < (real)LWSLIV) {
-      int ku = k - 1, kl = k + 1;
-      while (ku > 0 && P.grav * mu[ku] < (real)LWSLIV) ku--;
-      while (kl < L - 1 && P.grav * mu[kl] < (real)LWSLIV) kl++;
-      th[k] = (mu[ku] * th[ku] + mu[kl] * th[kl]) / (mu[ku] + mu[kl]);
-    }
+    // (#460, compiled only when on: -DLWSLIV=<Pa>) a layer holding under LWSLIV Pa (a near-empty theta class at the floor's mass, kept at its
+    // class theta) is transparent to the radiation, as massless layers are in isentropic models: the 20 layers' 265-285 K classes over the
+    // tropics were 1-2 hPa sheets at ~247 K among ~280 K air, opaque in water vapor's strong bands, heating 80-180 K/day and cooling the
+    // zone's top layer under them ~27 W/m^2 (its theta reassigned instead, #460's first try, went NaN within 30 days)
+    const bool sliv_ = k > 0 && k < L - 1 && P.grav * mu[k] < (real)LWSLIV;
 #endif
     const real Tiso = pib[k] * th[k] / P.cp;
     auto Tad = [&](real p) -> real { return th[k] * FPOW(p / P.p0, P.kappa); };
@@ -3380,6 +3375,9 @@ extern "C" __global__ void lw_setup(int N, int L_in, const real* par, int NP, in
       W(s, 4) = (float)(x * uas[j]);
       W(s, 9) = (float)(x / (fast)0.04);
     }
+#ifdef LWSLIV
+    if (sliv_) for (int j = 0; j < NSUB; j++) { const int s = k * NSUB + j; for (int v = 4; v <= 14; v++) if (v != 9) W(s, v) = 0.f; }
+#endif
   }
   #undef W
 }

@@ -1376,6 +1376,8 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
   // (with -DHEATDIAG as well, the cloud-water rows hold each layer's mu theta instead: its heat budget by stage)
 #ifdef HEATDIAG
   #define HEATROW(k_) (mu[k_] * th[k_])
+#elif defined(MUDIAG)
+  #define HEATROW(k_) (mu[k_])   // (#464, with -DMUDIAG: each layer's mass at each stage, for budgets per kilogram)
 #else
   #define HEATROW(k_) (mu[k_] * cl[k_])
 #endif

@@ -57,6 +57,7 @@ Started at the March equinox from WOA23, the Southern Ocean's first summer heats
 | `earth10hzf` | +6.5 | 12 zone layers (25 in all), the remap's `multi`: SST −1.30 K, clouds −31.0, r 0.34; no decks |
 | `earth10hzjc` | +10.0 | closure buoyancy from cloud base (`CBA`): SST −0.20 K, clouds −25.7 but r 0.17 (Southern Ocean cloud lost) |
 | `earth10hzjy` | +8.0 | dry thermals capped at 0.1 ρ w* (`DRYW`): every band within 1.5 W/m² of the tests' Earth; with `cb_cap` 0.1, SST RMSE 2.20 |
+| `earth10hzj` + `thin_skip` | +8.5 | thin layers share wind with the nearest massive ones (#467): neutral at n = 4; the n = 6 tests' Earth runs with it |
 
 ## InSilica at n = 4 (~480 km cells), coupled equilibrium
 

@@ -1296,7 +1296,11 @@ def earth10hj_build(g):
 PRESETS['earth10hj'] = dict(PRESETS['earth10h'], build=earth10hj_build, stress=[0.0] * (len(H4_STARS) + 5 + H4_N),
                             air=dict(PRESETS['earth10h']['air'], physics=dict(PRESETS['earth10h']['air']['physics'],
                                                                              theta_stars=list(H4_STARS) + [295.0, 285.0, 275.0, 265.0] + [305.0] * H4_N)))
-PRESETS['earth10hzj'] = dict(PRESETS['earth10hj'], ocean_init=woa_ocean, ocean=dict(PRESETS['earth10hz']['ocean']))
+PRESETS['earth10hzj'] = dict(PRESETS['earth10hj'], ocean_init=woa_ocean, ocean=dict(PRESETS['earth10hz']['ocean']),
+                             # (#479, owner: 'Adopt the package') thin layers share wind with the nearest massive ones (#467: the n = 6 Altiplano
+                             # runaway, #474), and dry thermals move at most 0.1 rho w* across the zone (#476: the closure's hot spots)
+                             thin_skip=1, air=dict(PRESETS['earth10hj']['air'], physics=dict(PRESETS['earth10hj']['air']['physics'],
+                                                   air_defs=list(PRESETS['earth10hj']['air']['physics'].get('air_defs') or []) + ['-DDRYW=0.1'])))
 
 
 # V2-7c (#449, trial): the free troposphere's theta finely resolved. AIRS (2003-2015) against earth10h over the observed sea: 850 hPa within
@@ -1435,11 +1439,11 @@ def woa_ocean_ice(w, north=(45.0, 3.0, 1.0, 0.0, 2.0), south=(-60.0, -1.5, 0.6),
 # (#470, trials) earth10hzj started with March's sea ice (woa_ocean_ice), and with it the sea freezing at seawater's point (-DTFSEA=271.35)
 PRESETS['earth10hzji'] = dict(PRESETS['earth10hzj'], ocean_init=woa_ocean_ice)
 PRESETS['earth10hzjs'] = dict(PRESETS['earth10hzji'], air=dict(PRESETS['earth10hzj']['air'],
-                              physics=dict(PRESETS['earth10hzj']['air']['physics'], air_defs=['-DTFSEA=271.35'])))
+                              physics=dict(PRESETS['earth10hzj']['air']['physics'], air_defs=PRESETS['earth10hzj']['air']['physics']['air_defs'] + ['-DTFSEA=271.35'])))
 # (#470, trial) and the snow on it (sea_snow, #439; 100 / 30 kg/m^2 at the start), and the sea ice darkening only within 1 K of melting (-DICERAMP)
 PRESETS['earth10hzjw'] = dict(PRESETS['earth10hzjs'], ocean_init=lambda w: woa_ocean_ice(w, snow=(100.0, 30.0), cold=(271.35, 50.0)),
                               air=dict(PRESETS['earth10hzjs']['air'], physics=dict(PRESETS['earth10hzjs']['air']['physics'], sea_snow=1.0,
-                                                                                   air_defs=['-DTFSEA=271.35', '-DICERAMP=1.0'])))
+                                                                                   air_defs=PRESETS['earth10hzj']['air']['physics']['air_defs'] + ['-DTFSEA=271.35', '-DICERAMP=1.0'])))
 
 
 # (#473, trial) the tests' Earth with its terrain-following zone in 12 layers of ~15-22 hPa (7 of 15-50 before) over the same lowest 22% of the mass:
@@ -1471,8 +1475,8 @@ PRESETS['earth10hzf'] = _fine_zone(PRESETS['earth10hzj'])
 
 # (#475) trial: the closure's buoyancy from cloud base (CBA): the well-mixed zones' dry thermals no longer move ~600 kg/m^2 a step across its top
 PRESETS['earth10hzjc'] = dict(PRESETS['earth10hzj'], air=dict(PRESETS['earth10hzj']['air'],
-                              physics=dict(PRESETS['earth10hzj']['air']['physics'], air_defs=['-DCBA'])))
+                              physics=dict(PRESETS['earth10hzj']['air']['physics'], air_defs=PRESETS['earth10hzj']['air']['physics']['air_defs'] + ['-DCBA'])))
 
 # (#476) trial: dry plumes capped at 0.1 rho w* dt (DRYW)
 PRESETS['earth10hzjy'] = dict(PRESETS['earth10hzj'], air=dict(PRESETS['earth10hzj']['air'],
-                              physics=dict(PRESETS['earth10hzj']['air']['physics'], air_defs=['-DDRYW=0.1'])))
+                              physics=dict(PRESETS['earth10hzj']['air']['physics'], air_defs=PRESETS['earth10hzj']['air']['physics']['air_defs'])))   # (#479: since then the tests' Earth itself)

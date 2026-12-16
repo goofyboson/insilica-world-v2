@@ -17,6 +17,8 @@ A planet simulator with two moving ocean layers and three moving air layers, run
 
 **V2-7c: RAIN at its limit (SPEC #477, #478).** The tests' Earth's 0–10°N rain is +31 ± 2% over GPCP against RAIN's 30% limit (four realizations of the measured year: +30, +32, +32, +34%), so its pass was the luckier draw. `thin_skip` is neutral on the tests' Earth at n = 4 and lets its n = 6 version run.
 
+**V2-7c: the tests' Earth takes `thin_skip` and `DRYW` (SPEC #479, 2026-12-16).** EARTH, RAIN and SST pass (net +8.6 W/m², 0–10°N rain +27%, SST bias −0.28 K, rms 2.31 K); WINDS fails on the stratosphere, OBSERVED SEA on 20–30°N rain (+43%). The same tests' Earth now runs at n = 6.
+
 **V2-7c: the tests' Earth is now `earth10hzj` started from WOA23 (SPEC #462, 2026-12-15)**, the hybrid air in 20 layers over the hybrid ocean, measured after 3 coupled years (no asynchronous spin-up). EARTH, RAIN and SST pass (SST bias −0.33 K, rms 2.34 K); WINDS fails on the stratosphere, OBSERVED SEA on one rain band (20–30°N +36%).
 
 **V2-7c, overnight 2026-12-14/15 (SPEC #460, #461).** Started from WOA23, the hybrid air and ocean (`earth10hzj`) pass EARTH, RAIN and SST in their third coupled year (SST bias −0.33 K, rms 2.34 K); the accelerated spin-up instead stores the planet's +5 to +8 W/m² in the thermocline and loses that skill. The air's clear sky traps ~10 W/m² too much (relative humidity too high for the temperature); every cloud and convection change tried traded it for sunlight.

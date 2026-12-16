@@ -381,6 +381,25 @@ extern "C" __global__ void brake_edge(int N, int E, int L, const real* h, const 
   diss[e] += d;
 }
 
+// top_tau (V2-7c, #480): the waves that reach the model's top dissipate there (radiative damping and breaking above ~10 hPa); with
+// no dissipation they reflect and, steady and conservative, exert no drag, and the winter vortices stayed at radiative equilibrium
+// (75 S 175.5 K at 11 hPa in July, 75 N 181.6 K at 12 hPa in January, ~190 / ~205 K observed) despite 270-440 m of wave 1 at 30 hPa.
+// The top ntop layers' winds relax to rest over tau (s), as low-top models' upper drag (the drag drives the poleward drift and the polar
+// sinking that warm the winter pole); the kinetic energy removed is added to diss (J/m^2 per edge), returned as heat
+extern "C" __global__ void top_edge(int N, int E, int ntop, const real* h, const int* eI, const int* eJ, real tau, real dt, real* u,
+                                    real* diss) {
+  LOOP1(e, E)
+  const real f = exp(-dt / tau);
+  real d = 0;
+  for (int k = 0; k < ntop; k++) {
+    real* pa = u + (size_t)k * E + e;
+    const real a0 = *pa, a1 = a0 * f;
+    *pa = a1;
+    d += (real)0.5 * (real)0.5 * (h[(size_t)k * N + eI[e]] + h[(size_t)k * N + eJ[e]]) * (a0 * a0 - a1 * a1);
+  }
+  diss[e] += d;
+}
+
 // The flux-consistent wind (V2-7, #247): the floor's limiter (lay_scale) lets a cell send out only the share s of its layer's outflow
 // that it holds above the floor, but the dynamics' edge wind keeps its full speed, a wind that moved no air (earth8's Yakutian break:
 // nothing answers it, and the kinetic energy and Coriolis terms drive it without bound). After the step, an edge wind blowing the way

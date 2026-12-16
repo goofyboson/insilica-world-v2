@@ -207,7 +207,11 @@ class World:
             self.pond, self.snow = cp.zeros(self.grid.N), cp.zeros(self.grid.N)
             if p.get('snow_start', 0) > 0 and state is None and self.moist:  # (#222) an ice sheet starts under its firn, as snow
                 self.snow[...] = cp.minimum(self.ice * self.land, p['rho_firn'] * p['firn'] if p['firn'] > 0 else p['snow_cover'])
-            self.routing = LandWater(self.dg, self.b, self.land, self.soilcap, self.pond, self.soil, self.ice, rho_ice=p['rho_ice'],
+            bw = None
+            if P.get('route_fill', spec.get('route_fill', 0)):           # (#481) the water's terrain with its pits filled
+                from .land import fill_pits
+                bw = cp.asarray(fill_pits(self.b.get(), np.asarray(land), self.grid.nbr, self.grid.deg))
+            self.routing = LandWater(self.dg, self.b, self.land, self.soilcap, self.pond, self.soil, self.ice, rho_ice=p['rho_ice'], bw=bw,
                                      **({} if self.grav == GRAV else dict(grav=self.grav)))   # (Earth: the ice flow's own 9.81)
             self.mouth = self.routing.mouth
             self.STATE = self.STATE + ('soil', 'pond', 'snow', 'mouth')
@@ -296,6 +300,13 @@ class World:
         if self.air and tau > 0 and self.L > 1 and self.core.thin_wind > 2 * self.core.floor:
             from .orodrag import EmptyBrake
             self.brake = EmptyBrake(self.dg, self.L, self.core.floor, self.core.thin_wind, float(tau))
+            if self.diss is None:
+                self.diss = cp.zeros(self.grid.E)
+        # (V2-7c, #480) the waves' dissipation at the model's top: top_tau (days; 0 = off) relaxes the top top_k layers' winds to rest
+        self.topd = None
+        ttau = P.get('top_tau', spec.get('top_tau', 0.0))
+        if self.air and ttau > 0 and self.L > 2:
+            self.topd = (self.dg.kernel('top_edge', 'drag.cu'), float(ttau) * 86400.0, int(P.get('top_k', spec.get('top_k', 1))))
             if self.diss is None:
                 self.diss = cp.zeros(self.grid.E)
         # (V2-7, #247) the flux-consistent wind: wind_cap (0/1; 0 = off) keeps of an edge wind out of a cell whose outflow the floor's limiter
@@ -407,9 +418,9 @@ class World:
                 ph._speed(self.u)
                 ph.k['bulk_drag'](*grid_dims(g.N), (i32(g.N), i32(self.L), ph.par, ph.uabs, self.h, self.theta, self.Ts, ph.cd))
             ph.k['ground_stress'](*grid_dims(g.E), (i32(g.N), i32(g.E), i32(self.L), self.h, self.u, g.eI, g.eJ, ph.cd, R(self.dt), self.diss))
-        elif self.air and (self.oro is not None or self.gw is not None or self.brake is not None or self.wind_cap is not None):
+        elif self.air and (self.oro is not None or self.gw is not None or self.brake is not None or self.topd is not None or self.wind_cap is not None):
             self.diss.fill(0)
-        if self.air and (self.sea is not None or self.ground_drag or self.oro is not None or self.gw is not None or self.brake is not None or self.wind_cap is not None):
+        if self.air and (self.sea is not None or self.ground_drag or self.oro is not None or self.gw is not None or self.brake is not None or self.topd is not None or self.wind_cap is not None):
             g, i32, R = self.dg, np.int32, self.dg.dtype.type
             if self.oro is not None:
                 self.oro.apply(self.h, self.theta, self.u, self.dt, self.diss)
@@ -417,6 +428,9 @@ class World:
                 self.gw.apply(self.h, self.theta, self.u, self.dt, self.diss)
             if self.brake is not None:
                 self.brake.apply(self.h, self.u, self.dt, self.diss)
+            if self.topd is not None:
+                kt, tt, nt = self.topd
+                kt(*grid_dims(g.E), (i32(g.N), i32(g.E), i32(nt), self.h, g.eI, g.eJ, R(tt), R(self.dt), self.u, self.diss))
             if self.wind_cap is not None:
                 self.wind_cap(*grid_dims(g.E), (i32(g.N), i32(g.E), i32(self.L), self.h, g.eI, g.eJ, self.core.F, self.core.scale, self.u, self.diss))
             if rec and self.sea is not None:

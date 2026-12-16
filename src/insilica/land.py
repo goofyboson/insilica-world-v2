@@ -13,10 +13,35 @@ GLEN_A = 1.0e-16 / (365.0 * 86400.0)    # Pa⁻³ s⁻¹, Glen's flow law at abo
 GRAV = 9.81           # m/s²
 
 
+def fill_pits(b, land, nbr, deg, eps=0.01):
+    """(V2-7c, #481) The terrain the water flows over, hydrologically conditioned: every land cell's height raised to the lowest
+    level from which it drains to the sea (priority flood from the sea cells, Barnes et al. 2014), each step down the drainage
+    path at least eps (m). At n = 4 the coarse terrain makes pits of flat basins (the Congo, the Amazon, the Sudd, Chad), and the
+    routing filled each to its spill level: 52 m of water over the Congo's cell, 36,000 km^3 in all, each full cell evaporating at
+    the potential rate. Host arrays: b (m), land (0/1), nbr (N, 6) neighbours, deg their counts; returns the filled heights."""
+    import heapq
+    b, land = np.asarray(b, dtype=float), np.asarray(land) > 0.5
+    out, done, heap = b.copy(), ~land, []
+    for i in np.where(~land)[0]:
+        for j in nbr[i][:deg[i]]:
+            if land[j] and not done[j]:
+                done[j] = True
+                heapq.heappush(heap, (b[j], j))
+    while heap:
+        h, i = heapq.heappop(heap)
+        out[i] = h
+        for j in nbr[i][:deg[i]]:
+            if not done[j]:
+                done[j] = True
+                heapq.heappush(heap, (max(b[j], h + eps), j))
+    return out
+
+
 class LandWater:
-    def __init__(self, dg, b, land, soilcap, pond, soil, ice, rho_ice=917.0, uflow=RIVER_SPEED, kseep=K_SEEP, grav=GRAV):
+    def __init__(self, dg, b, land, soilcap, pond, soil, ice, rho_ice=917.0, uflow=RIVER_SPEED, kseep=K_SEEP, grav=GRAV, bw=None):
         """b, land, soilcap: terrain (m), mask and capacity; pond, soil, ice: the world's buffers (kg/m²), changed in place."""
         self.dg, self.b, self.land, self.soilcap = dg, b, land, soilcap
+        self.bw = b if bw is None else bw                 # (#481) the water's terrain (route_fill: pits filled); the ice's stays b
         self.pond, self.soil, self.ice = pond, soil, ice
         self.rho_ice, self.uflow, self.kseep = rho_ice, uflow, kseep
         N = dg.N
@@ -34,7 +59,7 @@ class LandWater:
         g, R = self.dg, self.dg.dtype.type
         i32 = np.int32(g.N)
         u, ks, rw = R(self.uflow * dt), R(self.kseep * dt), R(RHO_W)
-        self.k['land_heights'](*grid_dims(g.N), (i32, self.b, self.land, self.pond, self.ice, self.soil, self.soilcap, rw, R(self.rho_ice),
+        self.k['land_heights'](*grid_dims(g.N), (i32, self.bw, self.land, self.pond, self.ice, self.soil, self.soilcap, rw, R(self.rho_ice),
                                                  self.z, self.zt))
         flow = (self.land, self.z, self.pond, self.zt, self.soil, self.soilcap, g.cellEdge, g.eI, g.eJ, g.le, g.de, g.areaCell, rw, u, ks)
         self.k['land_scale'](*grid_dims(g.N), (i32,) + flow + (self.sp, self.ss))

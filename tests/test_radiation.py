@@ -184,7 +184,7 @@ def test_longwave(record):
     assert ok
 
 
-EARTH_PRESET = os.environ.get('INSILICA_EARTH', 'earth10hzj')  # (#479: with thin_skip and DRYW; #462, owner 2026-12-15: 'Yes, switch it': the hybrid air in 20 layers over the hybrid ocean, started from WOA23; #455: earth10hj over the 3-layer ocean; #406: another preset by INSILICA_EARTH)
+EARTH_PRESET = os.environ.get('INSILICA_EARTH', 'earth10hzj')  # (#480: with top_tau 20 d; #479: with thin_skip and DRYW; #462, owner 2026-12-15: 'Yes, switch it': the hybrid air in 20 layers over the hybrid ocean, started from WOA23; #455: earth10hj over the 3-layer ocean; #406: another preset by INSILICA_EARTH)
 EARTH_SPIN_YEARS = 3                             # coupled years from the start (#117; since #462 from WOA23's ocean)
 EARTH_CYCLES = (0, 0)                            # (#462) no asynchronous cycles: the spin-up stored the planet's imbalance in a thermocline 6-20 K warm and lost the sea's skill (#458, #461); before, (1 coupled + 20 ocean-only years) x 5, then a coupled year (#107, #117)
 OLD_CYCLES = (5, 20)                             # (the asynchronous equilibrium, still TIDES' earth10)

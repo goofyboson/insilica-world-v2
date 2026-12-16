@@ -1299,6 +1299,8 @@ PRESETS['earth10hj'] = dict(PRESETS['earth10h'], build=earth10hj_build, stress=[
 PRESETS['earth10hzj'] = dict(PRESETS['earth10hj'], ocean_init=woa_ocean, ocean=dict(PRESETS['earth10hz']['ocean']),
                              # (#479, owner: 'Adopt the package') thin layers share wind with the nearest massive ones (#467: the n = 6 Altiplano
                              # runaway, #474), and dry thermals move at most 0.1 rho w* across the zone (#476: the closure's hot spots)
+                             # (#480) the waves dissipate at the model's top: its top layer's winds relax to rest over 20 days
+                             top_tau=20.0,
                              thin_skip=1, air=dict(PRESETS['earth10hj']['air'], physics=dict(PRESETS['earth10hj']['air']['physics'],
                                                    air_defs=list(PRESETS['earth10hj']['air']['physics'].get('air_defs') or []) + ['-DDRYW=0.1'])))
 
@@ -1480,3 +1482,10 @@ PRESETS['earth10hzjc'] = dict(PRESETS['earth10hzj'], air=dict(PRESETS['earth10hz
 # (#476) trial: dry plumes capped at 0.1 rho w* dt (DRYW)
 PRESETS['earth10hzjy'] = dict(PRESETS['earth10hzj'], air=dict(PRESETS['earth10hzj']['air'],
                               physics=dict(PRESETS['earth10hzj']['air']['physics'], air_defs=PRESETS['earth10hzj']['air']['physics']['air_defs'])))   # (#479: since then the tests' Earth itself)
+
+# (#480) trials: the waves' dissipation at the model's top (top_tau, days, on the top layer)
+PRESETS['earth10hzjt'] = dict(PRESETS['earth10hzj'], top_tau=10.0)
+PRESETS['earth10hzjt20'] = dict(PRESETS['earth10hzj'], top_tau=20.0)   # (#480: since then the tests' Earth itself)
+# (#481) trial: the water's terrain with its pits filled (route_fill)
+PRESETS['earth10hzjr'] = dict(PRESETS['earth10hzj'], route_fill=1)
+PRESETS['earth10hzjtr'] = dict(PRESETS['earth10hzj'], top_tau=20.0, route_fill=1)

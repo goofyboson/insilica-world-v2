@@ -17,6 +17,8 @@ A planet simulator with two moving ocean layers and three moving air layers, run
 
 **V2-7c: RAIN at its limit (SPEC #477, #478).** The tests' Earth's 0–10°N rain is +31 ± 2% over GPCP against RAIN's 30% limit (four realizations of the measured year: +30, +32, +32, +34%), so its pass was the luckier draw. `thin_skip` is neutral on the tests' Earth at n = 4 and lets its n = 6 version run.
 
+**V2-7c: WINDS passes (SPEC #480, 2026-12-16).** The winter stratosphere sat at radiative equilibrium because waves reaching the model's top reflected instead of dissipating; the tests' Earth now relaxes its top layer's winds over 20 days (`top_tau`), and EARTH, WINDS, RAIN and SST pass. OBSERVED SEA still fails on 20–30°N rain (+32%), traced to the land's water cycle: land rain is +57% over GPCP, with spurious lakes in the coarse terrain's pits (#481).
+
 **V2-7c: the tests' Earth takes `thin_skip` and `DRYW` (SPEC #479, 2026-12-16).** EARTH, RAIN and SST pass (net +8.6 W/m², 0–10°N rain +27%, SST bias −0.28 K, rms 2.31 K); WINDS fails on the stratosphere, OBSERVED SEA on 20–30°N rain (+43%). The same tests' Earth now runs at n = 6.
 
 **V2-7c: the tests' Earth is now `earth10hzj` started from WOA23 (SPEC #462, 2026-12-15)**, the hybrid air in 20 layers over the hybrid ocean, measured after 3 coupled years (no asynchronous spin-up). EARTH, RAIN and SST pass (SST bias −0.33 K, rms 2.34 K); WINDS fails on the stratosphere, OBSERVED SEA on one rain band (20–30°N +36%).

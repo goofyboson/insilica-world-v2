@@ -1463,8 +1463,16 @@ def earth10hjz_build(g, n=HF_N, frac=HF_FRAC, top=HYB_TOP):
 def _fine_zone(base, n=HF_N, frac=HF_FRAC):
     air = base['air']
     return dict(base, build=lambda g: earth10hjz_build(g, n, frac), stress=[0.0] * (len(H4_STARS) + 5 + n),
-                air=dict(air, hybrid=dict(air['hybrid'], n=n, frac=tuple(frac), plm=0),   # (the linear slabs grew a 2-layer theta mode over the ice sheets)
+                air=dict(air, hybrid=dict(air['hybrid'], n=n, frac=tuple(frac), multi=1),   # (#474: slabs past their donor; the remap's Courant number reached 2.6 under the Amazon's plume)
                          physics=dict(air['physics'], theta_stars=list(H4_STARS) + [295.0, 285.0, 275.0, 265.0] + [305.0] * n, hyb_n=float(n))))
 
 
 PRESETS['earth10hzf'] = _fine_zone(PRESETS['earth10hzj'])
+
+# (#475) trial: the closure's buoyancy from cloud base (CBA): the well-mixed zones' dry thermals no longer move ~600 kg/m^2 a step across its top
+PRESETS['earth10hzjc'] = dict(PRESETS['earth10hzj'], air=dict(PRESETS['earth10hzj']['air'],
+                              physics=dict(PRESETS['earth10hzj']['air']['physics'], air_defs=['-DCBA'])))
+
+# (#476) trial: dry plumes capped at 0.1 rho w* dt (DRYW)
+PRESETS['earth10hzjy'] = dict(PRESETS['earth10hzj'], air=dict(PRESETS['earth10hzj']['air'],
+                              physics=dict(PRESETS['earth10hzj']['air']['physics'], air_defs=['-DDRYW=0.1'])))

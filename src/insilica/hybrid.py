@@ -26,6 +26,7 @@ class Hybrid:
         self.cg = 0.0                                 # (#414) Holtslag & Boville's non-local transport in the zone's mixing (0: off)
         self.lcl = 0.0                                # (#391) a cumulus-topped layer's eddies stop at cloud base: the depth above it that counts as cumulus-topped (m; 0: off)
         self.relax = 1.0                              # (the share of the way back to the shares each step; 1: all)
+        self.multi = 0                                # (#474) slabs past their donor taken from the layers beyond (Courant > 1)
         self.rinv = 0                                 # (#409) the remap's slabs from an inversion reconstructed inside its layer (0: off)
 
     def mix(self, w):
@@ -54,7 +55,7 @@ class Hybrid:
         self.k(*grid_dims(g.N), (i32(g.N), i32(self.L), i32(self.n), R(self.top), self.frac, R(self.floor), R(self.grav), R(self.cp),
                                  R(self.kappa), R(P0), h, theta, q if q is not None else NULL, cw if cw is not None else NULL,
                                  self.wx, i32(self.efix), R(self.relax), self.stars if self.stars is not None else NULL, i32(self.plm),
-                                 i32(self.rinv)))
+                                 i32(self.rinv), i32(self.multi)))
 
 
 def split(h, theta, n, top, frac, q=None, u=None, eI=None):

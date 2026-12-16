@@ -188,6 +188,7 @@ class World:
                 self.hyb.rinv = int(hyb.get('rinv', 0))           # (#409) the remap's slabs from the reconstructed inversion
                 self.hyb.cg = float(hyb.get('cg', 0.0))           # (#414) the zone's non-local transport (Holtslag & Boville 1993)
                 self.hyb.plm = int(hyb.get('plm', 1))             # (#473) the remap's slabs on limited linear profiles (1, #351) or upwind (0)
+                self.hyb.multi = int(hyb.get('multi', 0))         # (#474) the remap's slabs past their donor from the layers beyond
                 if self.hyb.mixing and (self.hyb.sc > 0 or self.hyb.inv > 0):   # (#414: inv's V_sc reads the radiative cooling too)
                     self.physics.qrk = cp.zeros((self.L, self.grid.N))
                 tau = float(hyb.get('tau', 0.0))                    # (#351) the zone's top back to its share over tau (0: every step)

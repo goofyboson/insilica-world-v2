@@ -33,7 +33,7 @@ __device__ __forceinline__ void hyb_exner(int L, const real* mu, real grav, real
 
 extern "C" __global__ void hyb_remap(int N, int L, int n, real top, const real* frac, real floor_, real grav, real cp, real kappa,
                                      real p0, const real* h, real* theta, real* q, real* cw, real* wx, int efix, real relax, const real* stars, int plm,
-                                     int rinv) {
+                                     int rinv, int multi) {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= N) return;
   real mu[LMAX], F[LMAX], hn[LMAX], th[LMAX], X[LMAX], Xq[LMAX], Xw[LMAX], pib[LMAX];
@@ -126,9 +126,31 @@ extern "C" __global__ void hyb_remap(int N, int L, int n, real top, const real* 
     // (#351, plm) the slab the donor gives is the part of it next to the interface: its mean on the donor's limited linear profile (up:
     // the donor's top part, down: its bottom part), not the donor's mean: upwind's back-and-forth each step had mixed the layers
     const real f = fmin((real)1, fabs(v) / fmax(mu[d], (real)1e-30)), sg = (v > 0 ? (real)0.5 : (real)-0.5) * (1 - f);
-    const real xt = set ? ct[j] : th[d] + (plm ? sg * hyb_slope(d, L, th) : (real)0),
-               xq = set ? cq[j] : fmax((real)0, qv[d] + (plm ? sg * hyb_slope(d, L, qv) : (real)0)),
-               xw = set ? cwc[j] : fmax((real)0, wv[d] + (plm ? sg * hyb_slope(d, L, wv) : (real)0));
+    real xt = set ? ct[j] : th[d] + (plm ? sg * hyb_slope(d, L, th) : (real)0),
+         xq = set ? cq[j] : fmax((real)0, qv[d] + (plm ? sg * hyb_slope(d, L, qv) : (real)0)),
+         xw = set ? cwc[j] : fmax((real)0, wv[d] + (plm ? sg * hyb_slope(d, L, wv) : (real)0));
+    // multi (#474): a slab larger than its donor (Courant number over 1: thin zone layers under a deep plume's compensating sinking, up
+    // to 58 hPa a step through 15-20 hPa layers) is the air between the interface's old and new places, whatever layers it spans: the
+    // donor whole, the layers beyond it whole, the last one's part next to them on its limited linear profile (the exact Lagrangian
+    // remap). Taken from the donor alone, its mean stood for air it does not hold, and a checkerboard grew in the zone. Air from above
+    // the zone's top that the top's own rule set (ct) is that air
+    if (multi && !set && fabs(v) > mu[d]) {
+      const int stp = v > 0 ? 1 : -1;
+      real m = fabs(v), sx = 0, sq = 0, sw = 0;
+      int dd = d;
+      while (m > 0) {
+        if (dd < 0 || dd > L - 1) { const int e_ = dd < 0 ? 0 : L - 1; sx += m * th[e_]; sq += m * qv[e_]; sw += m * wv[e_]; break; }
+        if (stp < 0 && dd == k0 - 1 && j >= k0 && ct[k0 - 1] >= 0) { sx += m * ct[k0 - 1]; sq += m * cq[k0 - 1]; sw += m * cwc[k0 - 1]; break; }
+        const real tk = fmin(m, mu[dd]);
+        real at = th[dd], aq = qv[dd], aw = wv[dd];
+        if (tk < mu[dd] && plm) {
+          const real g_ = (v > 0 ? (real)0.5 : (real)-0.5) * (1 - tk / mu[dd]);
+          at += g_ * hyb_slope(dd, L, th); aq = fmax((real)0, aq + g_ * hyb_slope(dd, L, qv)); aw = fmax((real)0, aw + g_ * hyb_slope(dd, L, wv));
+        }
+        sx += tk * at; sq += tk * aq; sw += tk * aw; m -= tk; dd += stp;
+      }
+      xt = sx / fabs(v); xq = sq / fabs(v); xw = sw / fabs(v);
+    }
     hn[j] += v; hn[j + 1] -= v;
     X[j] += v * xt; X[j + 1] -= v * xt;
     Xq[j] += v * xq; Xq[j + 1] -= v * xq;

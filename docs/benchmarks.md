@@ -54,6 +54,9 @@ Started at the March equinox from WOA23, the Southern Ocean's first summer heats
 | `earth10hzr` | +12.1 | adds ECHAM5's falling critical humidity; SST passes |
 | `earth10hzdo` | +13.5 | resolved outflow, 26 layers; tropical 300 hPa RH 0.8 → 0.6 |
 | `earth10hzjw` | — | sea-ice start, seawater freezing, snow, melt ramp: March north 11.1 Mkm², September south 0.2 |
+| `earth10hzf` | +6.5 | 12 zone layers (25 in all), the remap's `multi`: SST −1.30 K, clouds −31.0, r 0.34; no decks |
+| `earth10hzjc` | +10.0 | closure buoyancy from cloud base (`CBA`): SST −0.20 K, clouds −25.7 but r 0.17 (Southern Ocean cloud lost) |
+| `earth10hzjy` | +8.0 | dry thermals capped at 0.1 ρ w* (`DRYW`): every band within 1.5 W/m² of the tests' Earth; with `cb_cap` 0.1, SST RMSE 2.20 |
 
 ## InSilica at n = 4 (~480 km cells), coupled equilibrium
 

@@ -764,6 +764,14 @@ __device__ void plume_ascent(int bot, const real* mu, const real* th, real th0, 
   auto qe_ = [&](int k_) { return q && k_ >= 0 ? q[k_] : (real)0; };
   auto ld = [&]() { return P.rev_pl > 0 ? lp : (real)0; };   // (rev_pl: the condensate's weight)
   real sum = (real)0.5 * mu[bot] * (tp * (vf(qp) - ld()) - tstar(bot - 1, L, P) * vf(qe_(bot - 1))), pt = pi_;
+#ifdef CBA
+  // (#475, compiled only when on) the closure's buoyancy counted from where the plume saturates (its cloud base), as the IFS's CAPE: the
+  // dry ascent below it is the boundary layer's (its mixing). Counted from the root, a well-mixed neutral zone's thermal excess (0.5-1.5 K
+  // over ~2000 kg/m^2) made A, and the closure moved 22% of the zone a step (~600 kg/m^2) into the layer above, which the remap sank back:
+  // over the Sahara, Australia and snow at 65 N in March, 5% of the area carried 53% of the plume mass through the zone's top, 0.4% of the rain
+  sum = 0;
+  bool cba_ = false;
+#endif
   A = 0; kd = -1; thd = tp; qd = qp;
   real cape = 0, q0c = -1, q40 = -1, p0c = 0, p40 = 0;  // lightning (#104): the parcel's buoyant energy, its vapor and pressure at 0 C and -40 C
   real qa[LMAX];                                 // what it has given each layer so far by mixing, per kg of plume
@@ -907,8 +915,16 @@ __device__ void plume_ascent(int bot, const real* mu, const real* th, real th0, 
         if (!cb_ && P.hyb_n > 0 && k >= KZ(P, L) - 1 && k > 0) last = true;
         real e_ = tpv - tev;
         if (cb_) { const real x_ = e_ / P.sort_b; e_ = P.sort_b * (x_ * (real)0.5 * erfc(-x_ * (real)0.70710678119) + exp((real)-0.5 * x_ * x_) * (real)0.39894228040); }
+#ifdef CBA
+        if (!cba_ && qp >= (real)0.999 * (real)qsat_a((fast)(tp * ex), (fast)pl, P.ice_air)) cba_ = true;
+        if (cba_)
+#endif
         sum += mu[k] / Mk * e_;
       } else {
+#ifdef CBA
+      if (!cba_ && qp >= (real)0.999 * (real)qsat_a((fast)(tp * ex), (fast)pl, P.ice_air)) cba_ = true;
+      if (cba_)
+#endif
       sum += mu[k] / Mk * (tpv - tev);
       last = tpv > tev;
       }
@@ -2300,7 +2316,11 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
       P.ent_m = 1;
       // (#369) where its root saturates, lifted dry (250 Pa steps): its cloud base, for lat_det and cu_norain
       real pcb_ = pi_;
+#ifdef DRYW
+      if (kd >= 0)
+#else
       if ((P.lat_det > 0 || P.cu_norain > 0 || P.ent_sh > 0 || P.cb_grant > 0 || P.cb_cap > 0) && kd >= 0)
+#endif
         for (int s_ = 0; s_ < 400; s_++) {
           const real T_ = th0d * FPOW(pcb_ / P.p0, P.kappa);
           if (T_ < 160 || q0d >= (real)qsat_a((fast)T_, (fast)pcb_, P.ice_air)) break;
@@ -2374,6 +2394,17 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
           const real zi_ = (real)AIR_RD * Tsa / P.grav * log(ps / pcb_);
           mc = fmin(mc, P.cb_cap * rho_r * ws_r * cbrt(fmax(zi_, hb_) / hb_) * dt);
         }
+#ifdef DRYW
+        // (#476, compiled only when on) a plume that never saturates (its root's cloud base at or above its top) is the boundary layer's dry
+        // thermals: they move at most DRYW rho w* dt across the zone (an updraft area ~0.1 at w*'s speed, the dry convective boundary layer's
+        // mass flux in EDMF schemes; w* scaled to the plume's top as cb_cap's), none where the surface does not heat the air. Uncapped, a
+        // well-mixed neutral zone's thermal excess moved 22% of the zone a step (~600 kg/m^2) into the layer above, over snow at 65 N in March
+        if (P.hyb_n > 0 && !(ptd_ < pcb_)) {
+          const real hb_ = (real)AIR_RD * Tsa / P.grav * log(ps / fmax(ps - P.grav * mu[bot], (real)1));
+          const real zi_ = (real)AIR_RD * Tsa / P.grav * log(ps / fmax(ptd_, (real)1));
+          mc = fmin(mc, (real)DRYW * rho_r * ws_r * cbrt(fmax(zi_, hb_) / hb_) * dt);
+        }
+#endif
         if (mb >= 0 && mcs_ >= 0) mc = mcs_;       // (spec_sh: the shared mass, to the vapor limits below with this member's state)
         if (P.plume_root > 0 && q0 > 0 && P.hyb_n <= 0) mc = fmin(mc, mu[bot] * q[bot] / q0);   // (its moist root takes at most the layer's vapor)
         if (P.hyb_n > 0 && q0d > 0) {             // (no layer gives more vapor than it holds: its share mc w_k leaves with q_k + the excess)

@@ -11,6 +11,10 @@ A planet simulator with two moving ocean layers and three moving air layers, run
   JavaScript version (Stages 1–3c), kept as the reference.
 
 ## Current status
+**V2-7c: the fine zone runs (SPEC #474, 2026-12-15).** The hybrid remap now takes a slab larger than its donor from the layers beyond it (`multi`), which stops the checkerboard that a deep plume's sinking grew in thin zone layers. `earth10hzf`, with 12 zone layers (25 in all), runs four years, but it makes no decks (cover ≤ 0.15 under a smooth inversion) and adds tropical cloud (clouds' net −31.0 against −27.9 W/m²); not adopted. The n = 6 tests' Earth's day-1 failure is a thin-layer wind runaway over the Altiplano, on trial with `thin_skip`.
+
+**V2-7c: the plume closure's hot spots (SPEC #475, #476, 2026-12-16).** Half the deep plume's mass through the zone's top moved in 5% of the area, as dry thermals in well-mixed neutral zones (deserts, and snow at 65°N in March) cycling ~600 kg/m² a step up and back down. Capping dry thermals at the boundary layer's own mass flux (`DRYW`, trial `earth10hzjy`) removes most of it and leaves the climate as it was (net +8.0 against +8.3 W/m²); counting the closure's buoyancy only from cloud base (`CBA`) removes it all but loses the Southern Ocean's low cloud. Neither is adopted yet.
+
 **V2-7c: the tests' Earth is now `earth10hzj` started from WOA23 (SPEC #462, 2026-12-15)**, the hybrid air in 20 layers over the hybrid ocean, measured after 3 coupled years (no asynchronous spin-up). EARTH, RAIN and SST pass (SST bias −0.33 K, rms 2.34 K); WINDS fails on the stratosphere, OBSERVED SEA on one rain band (20–30°N +36%).
 
 **V2-7c, overnight 2026-12-14/15 (SPEC #460, #461).** Started from WOA23, the hybrid air and ocean (`earth10hzj`) pass EARTH, RAIN and SST in their third coupled year (SST bias −0.33 K, rms 2.34 K); the accelerated spin-up instead stores the planet's +5 to +8 W/m² in the thermocline and loses that skill. The air's clear sky traps ~10 W/m² too much (relative humidity too high for the temperature); every cloud and convection change tried traded it for sunlight.

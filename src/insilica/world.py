@@ -801,4 +801,6 @@ class World:
                 v[...] = cp.asarray(arrays[k].astype(v.dtype))
         if 'rad0' in meta and all(k in arrays for k in w._carried()):
             w._rad0 = int(meta['rad0'])
+        if w.sea is not None:                                # (#487) the mixed layer's heat capacity from the restored mixed layer (c_sea_hml):
+            w.sea.update_cap()                               # _sync_sea above ran before it, on the default 50 m (#476)
         return w

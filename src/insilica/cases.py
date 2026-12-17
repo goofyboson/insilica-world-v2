@@ -1497,3 +1497,64 @@ PRESETS['earth10hzjq5'] = dict(PRESETS['earth10hzj'], air=dict(PRESETS['earth10h
 PRESETS['earth10hzje'] = dict(   # (#484: since then the tests' Earth itself)
     PRESETS['earth10hzj'], air=dict(PRESETS['earth10hzj']['air'], physics=dict(PRESETS['earth10hzj']['air']['physics'], revap_rhl=0.9)))
 PRESETS['earth10hzje95'] = dict(PRESETS['earth10hzj'], air=dict(PRESETS['earth10hzj']['air'], physics=dict(PRESETS['earth10hzj']['air']['physics'], revap_rhl=0.95)))
+
+# (#488) the stratosphere resolved: theta* 850, 650, 520, 440 K over 380 K (~8, 20, 40, 70 hPa): four layers between 380 and 850 K where
+# the planetary waves break and are radiatively damped, and a thin lid above 850 K (0-8 hPa); edge_k marks the 305-380 K layer under them
+# (#454's 22-layer trial left edge_k at 2, treating two stratospheric layers as troposphere). 23 air layers. No wave damping (top_tau 0)
+HS_STARS = (850.0, 650.0, 520.0, 440.0, 380.0, 350.0, 330.0, 322.0, 315.0, 310.0, 305.0, 295.0, 285.0, 275.0, 265.0)
+
+
+def earth10hst_build(g, stars=HS_STARS):
+    """(#488) earth10hj's layers with its two stratospheric ones (over 500 K, 380-500 K) replaced by the classes of `stars` above 380 K,
+    from a stratosphere built per column: the temperature at its old 380 K surface (p380) held to 50 hPa, then warming 40 K per ln(50/1)
+    toward 1 hPa (the ozone-heated upper stratosphere); each theta* interface where theta(p) crosses it, each layer's theta its mass mean;
+    winds and vapour from the old layer the new one lies in."""
+    H, b, U, x = earth10hj_build(g)
+    T, Q, G = x['theta'], x['q'], 9.80616
+    ns = stars.index(380.0) + 1                                 # the new layers above 380 K (the last over the 380 K interface)
+    p380 = (H[0] + H[1]) * G                                    # Pa
+    T380 = 380.0 * (p380 / 1e5) ** 0.2857
+    pp = np.geomspace(5.0, 1.0e5, 4000)                         # Pa, top down
+    th = np.empty((len(pp), g.N))
+    for i, p in enumerate(pp):
+        Tp = T380 + (40.0 * np.log(5000.0 / p) / np.log(50.0) if p < 5000.0 else 0.0)
+        th[i] = Tp * (1e5 / p) ** 0.2857
+    edges = [np.zeros(g.N)]
+    for s_ in stars[:ns - 1]:                                   # the interfaces' pressures above 380 K (theta falls with p)
+        j = np.argmax(th < s_, axis=0)
+        edges.append(np.minimum(pp[j], p380 - 50.0 * (ns - len(edges))))
+    edges.append(p380)
+    edges = np.maximum.accumulate(np.array(edges), axis=0)
+    Hn, Tn, Qn, Un = [], [], [], []
+    for k in range(ns):
+        lo, hi = edges[k], edges[k + 1]
+        hi = np.maximum(hi, lo + 50.0)
+        m = (pp[:, None] >= lo[None]) & (pp[:, None] < hi[None])
+        w = m * np.gradient(pp)[:, None]
+        Hn.append((hi - lo) / G); Tn.append((th * w).sum(0) / np.maximum(w.sum(0), 1e-30))
+        old = 0 if stars[k] >= 500.0 else 1
+        Qn.append(Q[old]); Un.append(U[old])
+    Hn = np.array(Hn); Hn *= (p380 / G) / Hn.sum(0)             # the column's stratospheric mass kept
+    Tn = np.array(Tn)
+    for k in range(ns):                                         # each layer's theta inside its class
+        top = stars[k - 1] if k > 0 else 1e9
+        Tn[k] = np.clip(Tn[k], stars[k] + 1.0, top - 1.0)
+    H2 = np.concatenate([Hn, H[2:]]); T2 = np.concatenate([Tn, T[2:]]); Q2 = np.concatenate([np.array(Qn), Q[2:]]); U2 = np.concatenate([np.array(Un), U[2:]])
+    return H2, b, U2, dict(x, theta=T2, q=Q2)
+
+
+def _strat(base, stars=HS_STARS, top_tau=0.0):
+    air = base['air']
+    ns = stars.index(380.0) + 1                                # (the base's two stratospheric layers become ns)
+    st = list(stars[:ns - 1]) + list(air['physics']['theta_stars'])[1:]
+    p = dict(base, build=lambda g: earth10hst_build(g, stars), stress=[0.0] * (len(st) + 1),
+             air=dict(air, physics=dict(air['physics'], theta_stars=st)))
+    return dict(p, top_tau=top_tau, air=dict(p['air'], physics=dict(p['air']['physics'], edge_k=float(ns))))
+
+
+PRESETS['earth10hzv'] = _strat(PRESETS['earth10hzj'])
+PRESETS['earth10hzvs'] = _strat(PRESETS['earth10hzj'], top_tau=5.0)   # (#488) and an absorbing lid: the layer over 850 K (~0-15 hPa) only
+# (#488, owner 2026-12-17: 'fix it properly') the tests' Earth: the stratosphere resolved (23 layers) with an absorbing lid over 850 K,
+# in place of #480's 20-day drag on the whole two-layer stratosphere. Presets defined above from 'earth10hzj' keep the 20-layer one
+PRESETS['earth10hzj20'] = PRESETS['earth10hzj']
+PRESETS['earth10hzj'] = PRESETS['earth10hzvs']

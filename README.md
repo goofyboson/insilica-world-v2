@@ -17,7 +17,7 @@ A planet simulator with two moving ocean layers and three moving air layers, run
 
 **V2-7c: RAIN at its limit (SPEC #477, #478).** The tests' Earth's 0–10°N rain is +31 ± 2% over GPCP against RAIN's 30% limit (four realizations of the measured year: +30, +32, +32, +34%), so its pass was the luckier draw. `thin_skip` is neutral on the tests' Earth at n = 4 and lets its n = 6 version run.
 
-**V2-7c: the stratosphere resolved (SPEC #488, 2026-12-17).** The tests' Earth now has four stratospheric layers between 380 and 850 K and an absorbing lid above (23 layers), in place of a drag on the whole stratosphere: WINDS passes with the southern stratospheric jet at its observed 26.5 m/s, and every test passes. Rain evaporating all the way to saturation (the physical threshold) waits on the free troposphere's excess humidity (#489).
+**V2-7c: the stratosphere resolved (SPEC #488, 2026-12-17).** The tests' Earth now has four stratospheric layers between 380 and 850 K and an absorbing lid above (23 layers), in place of a drag on the whole stratosphere: WINDS passes with the southern stratospheric jet at its observed 26.5 m/s, and every test passes. Rain over land now evaporates as over the sea (threshold 0.9: rain shafts fall through air moister than the cell's mean, #489).
 
 **V2-7c: the tests' Earth passes EARTH, WINDS, RAIN, SST and OBSERVED SEA (SPEC #484, 2026-12-17).** Rain over land now evaporates up to RH 0.9 as over the sea (it stopped at 0.7): land rain falls from +57% to +10% over GPCP, and OBSERVED SEA's 20–30°N band from +32% to +26%. With CLIMATE's limit set to the slab aquaplanets' published range (#486), the full suite passes, 39 of 39.
 

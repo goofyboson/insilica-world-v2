@@ -1504,12 +1504,12 @@ PRESETS['earth10hzje95'] = dict(PRESETS['earth10hzj'], air=dict(PRESETS['earth10
 HS_STARS = (850.0, 650.0, 520.0, 440.0, 380.0, 350.0, 330.0, 322.0, 315.0, 310.0, 305.0, 295.0, 285.0, 275.0, 265.0)
 
 
-def earth10hst_build(g, stars=HS_STARS):
+def earth10hst_build(g, stars=HS_STARS, built=None):
     """(#488) earth10hj's layers with its two stratospheric ones (over 500 K, 380-500 K) replaced by the classes of `stars` above 380 K,
     from a stratosphere built per column: the temperature at its old 380 K surface (p380) held to 50 hPa, then warming 40 K per ln(50/1)
     toward 1 hPa (the ozone-heated upper stratosphere); each theta* interface where theta(p) crosses it, each layer's theta its mass mean;
     winds and vapour from the old layer the new one lies in."""
-    H, b, U, x = earth10hj_build(g)
+    H, b, U, x = built if built is not None else earth10hj_build(g)
     T, Q, G = x['theta'], x['q'], 9.80616
     ns = stars.index(380.0) + 1                                 # the new layers above 380 K (the last over the 380 K interface)
     p380 = (H[0] + H[1]) * G                                    # Pa
@@ -1558,3 +1558,23 @@ PRESETS['earth10hzvs'] = _strat(PRESETS['earth10hzj'], top_tau=5.0)   # (#488) a
 # in place of #480's 20-day drag on the whole two-layer stratosphere. Presets defined above from 'earth10hzj' keep the 20-layer one
 PRESETS['earth10hzj20'] = PRESETS['earth10hzj']
 PRESETS['earth10hzj'] = PRESETS['earth10hzvs']
+
+# (#491) the convective outflow resolved: theta* 360 and 340 K added (25 layers). In the tropics the 330-350 K layer spanned 168-393 hPa and
+# took 0.0052 kg/m^2/s of the plume's saturated outflow through all of it (renewed every ~5 days, against ~2 weeks of radiative sinking):
+# real outflow concentrates near 200 hPa and the 300-400 hPa air below it is dried by sinking (#452's finding, on the resolved stratosphere)
+HW_TROP = (500.0, 380.0, 360.0, 350.0, 340.0, 330.0, 322.0, 315.0, 310.0, 305.0, 295.0, 285.0, 275.0, 265.0)
+
+
+def earth10hsw_build(g, strat=HS_STARS, trop=HW_TROP):
+    return earth10hst_build(g, strat, built=earth10ht_build(g, trop))
+
+
+def _strat_trop(base, strat=HS_STARS, trop=HW_TROP, top_tau=5.0):
+    air = base['air']
+    ns = strat.index(380.0) + 1
+    st = list(strat[:ns - 1]) + list(trop[1:]) + [305.0] * H4_N
+    return dict(base, build=lambda g: earth10hsw_build(g, strat, trop), stress=[0.0] * (len(st) + 1), top_tau=top_tau,
+                air=dict(air, physics=dict(air['physics'], theta_stars=st, edge_k=float(ns))))
+
+
+PRESETS['earth10hzw'] = _strat_trop(PRESETS['earth10hzj20'])

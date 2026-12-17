@@ -66,14 +66,16 @@ def test_climate(record):
     itcz, mid, glob = band(rain, 0, 10) / sub, band(rain, 40, 60) / sub, float(np.sum(Ah * rain))
     trades, west = band(ub, 5, 25), band(ub, 35, 55)
     hadley = all(tr[x] < 0 for x in (10, 20, 30)) and all(tr[x] > 0 for x in (-10, -20, -30))
-    ok = (abs(ts - 288) <= 3 and abs(toa) < 1 and hadley and trades < 0 and west > 0 and itcz > 2 and mid > 0.5
+    # (#486, owner 2026-12-17: 'Revisit the limit') the mean surface within TRACMIP's AquaControl range, slab-ocean aquaplanets with a
+    # seasonal cycle and present-day-like CO2: 290.4-300.7 K across its models (Voigt et al. 2016); 288 +/- 3 K was Earth's, with land and ice
+    ok = (290.4 <= ts <= 300.7 and abs(toa) < 1 and hadley and trades < 0 and west > 0 and itcz > 2 and mid > 0.5
           and 2 <= glob <= 3)
     record('CLIMATE', f'year {CLIMATE_SPIN_YEARS + 1}: mean surface {ts:.2f} K; TOA {toa:+.2f} W/m²; bottom-layer northward transport '
            f'(1e9 kg/s) at 30S/20S/10S/10N/20N/30N {"/".join(f"{tr[x]:+.0f}" for x in (-30, -20, -10, 10, 20, 30))}; '
            f'bottom-layer wind 5–25° {trades:+.2f} m/s, 35–55° {west:+.2f} m/s; rain {glob:.2f} mm/day, ITCZ / subtropics ×{itcz:.2f}, '
            f'40–60° / subtropics ×{mid:.2f}; deferred to the ocean stage (#52): equator − pole {eqp:.1f} K, 60°N seasonal range '
            f'{max(ts60) - min(ts60):.1f} K',
-           '288 ± 3 K; |TOA| < 1 W/m²; equatorward bottom flow within 30°; trades 5–25°; westerlies 35–55°; ITCZ > 2× and '
+           '290.4–300.7 K (TRACMIP AquaControl, #486); |TOA| < 1 W/m²; equatorward bottom flow within 30°; trades 5–25°; westerlies 35–55°; ITCZ > 2× and '
            '40–60° > 0.5× the subtropics; global 2–3 mm/day', ok)
     assert ok
 

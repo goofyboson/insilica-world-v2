@@ -1302,6 +1302,7 @@ PRESETS['earth10hzj'] = dict(PRESETS['earth10hj'], ocean_init=woa_ocean, ocean=d
                              # (#480) the waves dissipate at the model's top: its top layer's winds relax to rest over 20 days
                              top_tau=20.0,
                              thin_skip=1, air=dict(PRESETS['earth10hj']['air'], physics=dict(PRESETS['earth10hj']['air']['physics'],
+                                                   revap_rhl=0.9,   # (#484) rain evaporates over land up to RH 0.9, as over the sea (0.7: land rain +57%)
                                                    air_defs=list(PRESETS['earth10hj']['air']['physics'].get('air_defs') or []) + ['-DDRYW=0.1'])))
 
 
@@ -1489,3 +1490,10 @@ PRESETS['earth10hzjt20'] = dict(PRESETS['earth10hzj'], top_tau=20.0)   # (#480: 
 # (#481) trial: the water's terrain with its pits filled (route_fill)
 PRESETS['earth10hzjr'] = dict(PRESETS['earth10hzj'], route_fill=1)
 PRESETS['earth10hzjtr'] = dict(PRESETS['earth10hzj'], top_tau=20.0, route_fill=1)
+# (#483) trials: warm clouds' autoconversion threshold (Sundqvist's l_crit) 0.6 / 0.5 g/kg
+PRESETS['earth10hzjq'] = dict(PRESETS['earth10hzj'], air=dict(PRESETS['earth10hzj']['air'], physics=dict(PRESETS['earth10hzj']['air']['physics'], q_auto=0.6e-3)))
+PRESETS['earth10hzjq5'] = dict(PRESETS['earth10hzj'], air=dict(PRESETS['earth10hzj']['air'], physics=dict(PRESETS['earth10hzj']['air']['physics'], q_auto=0.5e-3)))
+# (#484) trial: rain evaporates over land up to RH 0.9, as over the sea (revap_rhl 0.7 -> 0.9)
+PRESETS['earth10hzje'] = dict(   # (#484: since then the tests' Earth itself)
+    PRESETS['earth10hzj'], air=dict(PRESETS['earth10hzj']['air'], physics=dict(PRESETS['earth10hzj']['air']['physics'], revap_rhl=0.9)))
+PRESETS['earth10hzje95'] = dict(PRESETS['earth10hzj'], air=dict(PRESETS['earth10hzj']['air'], physics=dict(PRESETS['earth10hzj']['air']['physics'], revap_rhl=0.95)))

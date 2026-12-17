@@ -1696,6 +1696,16 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
       const real f = swS / fmax(1 - alb, (real)0.05) / rsun;
       rs = r0 * (1 + f) / (r0 / P.rs_max + f);
     }
+#ifdef NOAHF
+    // (#484, compiled only when on) Noah's other stomatal factors (Chen et al. 1996; Ek et al. 2003): the air's temperature,
+    // F2 = 1 - 0.0016 (298 - T)^2, and its vapour deficit, F3 = 1 - hs (q_s(T) - q), hs 41.69 (kg/kg)^-1, each at least 0.05: with the
+    // sunlight's factor alone the land evaporated 2.35 mm/day (observed ~1.4-1.5), the Tibetan plateau 4.3 mm/day in summer at 4250 m
+    {
+      const real f2 = fmax((real)0.05, 1 - (real)0.0016 * (298 - Tsa) * (298 - Tsa));
+      const real f3 = fmax((real)0.05, 1 - (real)41.69 * fmax((real)0, qsat(Tsa, ps) - qa));
+      rs /= f2 * f3;
+    }
+#endif
     const real ra = ps / (AIR_RD * Tsa) / kex;
     rfac = ra / (ra + rs);
     rveg = rfac;
@@ -2220,7 +2230,14 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
         const real Bk = fmax((real)0, (H + (real)AIR_VF * P.cp * Tsa * E) / (rho * P.cp));
         const real hb = (real)AIR_RD * Tsa / P.grav * log(ps / fmax(ps - P.grav * mu[bot], (real)1));
         const real wm = cbrt(us3 + (real)0.28 * P.grav / Tsa * Bk * hb);
+#ifdef EXCONV
+        // (#483, compiled only when on) the excess is the convective boundary layer's (Holtslag & Boville 1993 use it only where the surface's
+        // buoyancy flux is upward): under a stable surface layer (night over land, warm air over cooler water) w_m is u* alone and 8.5 E / (rho u*)
+        // saturated the root, plumes firing from air the surface was cooling
+        const real ex = Bk > 0 && wm > (real)1e-3 ? (real)8.5 * fmax((real)0, E) / (rho * wm) : (real)0;
+#else
         const real ex = wm > (real)1e-3 ? (real)8.5 * fmax((real)0, E) / (rho * wm) : (real)0;
+#endif
         q0 += fmin(ex, fmax((real)0, qss - q0));
         qss_r = qss; ex_r = ex; rho_r = rho; ws_r = cbrt(P.grav / Tsa * Bk * hb);
       } else if (cloudy) q0 = fmax(q0, fmin(qss, q0 + (1 - P.rh_crit) * qss));

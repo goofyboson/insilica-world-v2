@@ -3305,7 +3305,11 @@ extern "C" __global__ void gas_src(int N, int L, int G, const real* src, const r
   for (int g = 0; g < G; g++) x[((size_t)g * L + L - 1) * N + i] += src[(size_t)g * N + i] * dt / h[(size_t)(L - 1) * N + i];
 }
 
+#ifdef QPART
+#define NV 16   // (#492) and the layer's relative humidity, for the vapor's split between its clear and cloudy parts
+#else
 #define NV 15
+#endif
 // (V2-7, #239) Mars's dust: its mixing ratio by pressure, the Mars Climate Database's modified Conrath profile (Forget et al. 1999;
 // Montmessin et al. 2004): q ~ exp(0.007 (1 - (p0 / p)^(70 km / zmax))), p0 = 700 Pa, even below p0; the column's dust between
 // pressures a and b (Pa, a < b), in its units: 4-point Gauss-Legendre in log p on 12 pieces from 1e-6 b up (the dust above, nil)
@@ -3444,6 +3448,10 @@ extern "C" __global__ void lw_setup(int N, int L_in, const real* par, int NP, in
       const fast x = qj / (1 - qj) * (fast)(AIR_M / 18.01528);                          // H2O volume mixing ratio
       W(s, 4) = (float)(x * uas[j]);
       W(s, 9) = (float)(x / (fast)0.04);
+#ifdef QPART
+      // (#492) the layer's relative humidity (1 where the vapor is not spread by saturation: the stratosphere, an even bottom layer)
+      W(s, 15) = (k < P.edge_k && L >= 3) || (P.bl_q > 0 && k == L - 1 && k > 0) || !(qm > 0) ? 1.f : (float)fmin((fast)1, (fast)q[k] / qm);
+#endif
     }
 #ifdef LWSLIV
     if (sliv_) for (int j = 0; j < NSUB; j++) { const int s = k * NSUB + j; for (int v = 4; v <= 14; v++) if (v != 9) W(s, v) = 0.f; }
@@ -3499,6 +3507,19 @@ extern "C" __global__ void lw_column(int N, int L_in, const real* par, int NG, c
     // the g-point's optical depth per sub-level: bilinear in (log p, T) of each component's log k
     fast tau[NSMAX];
     const size_t cs = (size_t)NP * NT * NG;
+#ifdef QPART
+    // (#492) a layer's vapor split between its parts: in its cloud (cover f) the air is saturated (the cloud statistics' own premise),
+    // the clear part holds the rest, q_c = (q - f q_s) / (1 - f): the vapor's optical depth scaled by rd = 1 / RH in the cloudy stream and
+    // rc = (1 - f / RH) / (1 - f) in the clear one (and the clear-sky diagnostic). Spread over the whole layer, the clouds' saturated vapor
+    // trapped longwave under the clear sky beside them
+    fast tH[NSMAX], rcL[LMAX], rdL[LMAX];
+    for (int k = 0; k < L; k++) {
+      const fast rh = (fast)sub[((size_t)(k * NSUB) * NV + 15) * N + i], fc = sfc[k * NSUB];
+      if (fc > (fast)1e-3 && fc < (fast)0.999 && rh > (fast)0.02 && rh < (fast)1) {
+        rcL[k] = fmaxf((fast)0.05, (1 - fc / rh) / (1 - fc)); rdL[k] = 1 / rh;
+      } else { rcL[k] = 1; rdL[k] = 1; }
+    }
+#endif
     for (int s = 0; s < NS; s++) {
       const size_t b0 = ((size_t)sip[s] * NT + sit[s]) * NG + g;
       const fast fp = sfp[s], ft = sft[s];
@@ -3510,6 +3531,9 @@ extern "C" __global__ void lw_column(int N, int L_in, const real* par, int NG, c
       }
       tau[s] = fmax((fast)0, su[s][0] * (lkc[0] + (lkc[1] - lkc[0]) * sfh[s]) + su[s][1] * lkc[2] + su[s][2] * lkc[3] +
                              su[s][3] * lkc[4] + su[s][4] * lkc[5]);
+#ifdef QPART
+      tH[s] = fmax((fast)0, su[s][0] * (lkc[0] + (lkc[1] - lkc[0]) * sfh[s]));
+#endif
       if (cia) {                                  // (#226) collision-induced absorption: the pairs' weighted table, linear in T
         const float* C = cia + (size_t)sit[s] * NG + g;
         tau[s] += scia[s] * (C[0] + (C[NG] - C[0]) * sft[s]);
@@ -3556,9 +3580,15 @@ extern "C" __global__ void lw_column(int N, int L_in, const real* par, int NG, c
       fast Ic = I, Id = I;
       for (int s = k * NSUB; s < (k + 1) * NSUB; s++) {
         const fast Bt = Bof(sTt[s]), Bb = Bof(sTb[s]);
+#ifdef QPART
+        Ic = lw_through(Ic, tau[s] + (rcL[k] - 1) * tH[s], Bb, Bt);
+        if (refl > 0) Icl = lw_through(Icl, tau[s] + (rcL[k] - 1) * tH[s], Bb, Bt);
+        if (f > 0) Id = lw_through(Id, tau[s] + (rdL[k] - 1) * tH[s] + stc[s] / (fast)1.66, Bb, Bt);
+#else
         Ic = lw_through(Ic, tau[s], Bb, Bt);
         if (refl > 0) Icl = lw_through(Icl, tau[s], Bb, Bt);
         if (f > 0) Id = lw_through(Id, tau[s] + stc[s] / (fast)1.66, Bb, Bt);
+#endif
         // the levels below the layer's top sub-level and above its bottom one (the edges' own heating, for the crossing)
         if (s == k * NSUB) RED(E0 + 6 * k + 1, PIf * (f > 0 ? (1 - f) * Ic + f * Id : Ic));
         if (s == (k + 1) * NSUB - 2) RED(E0 + 6 * k + 4, PIf * (f > 0 ? (1 - f) * Ic + f * Id : Ic));
@@ -3576,6 +3606,18 @@ extern "C" __global__ void lw_column(int N, int L_in, const real* par, int NG, c
       fast Ic = Iu, Id = Iu, tc = tr, td = tr;
       for (int s = (k + 1) * NSUB - 1; s >= k * NSUB; s--) {
         const fast Bt = Bof(sTt[s]), Bb = Bof(sTb[s]);
+#ifdef QPART
+        const fast tcl_ = tau[s] + (rcL[k] - 1) * tH[s], tcd_ = tau[s] + (rdL[k] - 1) * tH[s];
+        const fast t1 = (fast)FEXP(-tcl_ * (fast)1.66);
+        Iuc = lw_through(Iuc, tcl_, Bt, Bb);
+        trc *= t1;
+        Ic = lw_through(Ic, tcl_, Bt, Bb);
+        tc *= t1;
+        if (f > 0) {
+          Id = lw_through(Id, tcd_ + stc[s] / (fast)1.66, Bt, Bb);
+          td *= (fast)FEXP(-tcd_ * (fast)1.66) * (fast)FEXP(-stc[s]);
+        }
+#else
         const fast t1 = (fast)FEXP(-tau[s] * (fast)1.66);
         Iuc = lw_through(Iuc, tau[s], Bt, Bb);
         trc *= t1;
@@ -3585,6 +3627,7 @@ extern "C" __global__ void lw_column(int N, int L_in, const real* par, int NG, c
           Id = lw_through(Id, tau[s] + stc[s] / (fast)1.66, Bt, Bb);
           td *= t1 * (fast)FEXP(-stc[s]);
         }
+#endif
         const int e = s == (k + 1) * NSUB - 1 ? 3 : (s == k * NSUB + 1 ? 0 : -1);
         if (e >= 0) {
           RED(E0 + 6 * k + e, PIf * (f > 0 ? (1 - f) * Ic + f * Id : Ic));

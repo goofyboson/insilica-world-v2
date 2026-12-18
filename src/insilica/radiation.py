@@ -85,7 +85,7 @@ class Longwave:
         assert self.NG <= 144
         self.block = (self.NG + 31) // 32 * 32
         self.radf = cp.zeros((3 * (layers + 1) + 3 + 6 * layers, dg.N), dtype=dg.dtype)   # edges; clear sky; the Planck sum; each layer's edge sub-levels
-        self.sub = cp.zeros((4 * layers * 15, dg.N), dtype=cp.float32)        # the sub-levels' properties (lw_setup)
+        self.sub = cp.zeros((4 * layers * 16, dg.N), dtype=cp.float32)        # the sub-levels' properties (lw_setup; 16 rows with QPART, #492)
         self.ks = dg.kernel('lw_setup', 'air.cu', (f'-DNL={layers}',) + tuple(defs))
         # (#250) its reduction rows in dynamic shared memory, 144 floats each; past 48 KB the kernel opts in; (#442) past 160 rows (18
         # layers) in passes of 160

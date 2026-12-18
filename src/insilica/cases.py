@@ -1612,3 +1612,28 @@ def _fine_zone2(base, n=HF_N, frac=HF_FRAC):
 
 
 PRESETS['earth10hzwdlf'] = _fine_zone2(PRESETS['earth10hzwdl'])
+
+
+# trial: the tropical upper troposphere resolved further: theta* every 5 K from 330 to 360 K and 370 K added (29 layers), on #495's physical
+# state. #491 found the outflow's humidity set by how thick the layer it detrains into is (RH ~ (D + S RH_above) / (D + S)); 25 layers
+# still put 400-200 hPa in 2-3 layers, across which the vapour falls tenfold
+HU_TROP = (500.0, 380.0, 370.0, 360.0, 355.0, 350.0, 345.0, 340.0, 335.0, 330.0, 322.0, 315.0, 310.0, 305.0, 295.0, 285.0, 275.0, 265.0)
+PRESETS['earth10hzwu'] = dict(_strat_trop(PRESETS['earth10hzj20'], trop=HU_TROP))
+PRESETS['earth10hzwu'] = dict(PRESETS['earth10hzwu'], air=dict(PRESETS['earth10hzwu']['air'],
+                              physics=dict(PRESETS['earth10hzwu']['air']['physics'], deep_dp=20000.0),
+                              hybrid=dict(PRESETS['earth10hzwu']['air']['hybrid'], sc=1.0, sc_cloud=1, ent=0.23)))
+# trial: #495's physical state with ozone by latitude (#498: AFGL tropical / US standard / subarctic winter, -DO3LAT) and the surface's
+# measured broadband emissivity (sea ~0.98-0.99, snow 0.99, land 0.92-0.98: ~0.98 by area; Konda et al. 1994, Wilber et al. 1999) in place
+# of the grey 0.95
+PRESETS['earth10hzwdo'] = dict(PRESETS['earth10hzwdl'], air=dict(PRESETS['earth10hzwdl']['air'],
+                               physics=dict(PRESETS['earth10hzwdl']['air']['physics'], eps_s=0.98,
+                                            air_defs=list(PRESETS['earth10hzwdl']['air']['physics'].get('air_defs') or []) + ['-DO3LAT'])))
+# measurement (not for adoption without the owner): earth10hzwdo with the interfaces' smoothing at 40 m/s (#279's IFACE_U 20): at n = 4 the
+# southern westerlies rise with it over the observed sea (#499: 5 / 20 / 40 m/s give 0.7 / 2.6 / 3.8 m/s at 55S), the grid-scale thickness
+# noise of the condensation-driven crossings (#270) spoiling the eddies' momentum flux
+PRESETS['earth10hzwdoi'] = dict(PRESETS['earth10hzwdo'], iface_U=40.0)
+# trial: earth10hzwdo with the cloud-top cooling's mixing weighted by its cover (#500, sc_cloud 2): the in-cloud cooling stirs only the air
+# under the cloud, so a deck is unchanged and scattered cumulus tops no longer mix the whole cell (the tropical boundary layer had dried to
+# a 2 m humidity of 0.74)
+PRESETS['earth10hzwds'] = dict(PRESETS['earth10hzwdo'], air=dict(PRESETS['earth10hzwdo']['air'],
+                               hybrid=dict(PRESETS['earth10hzwdo']['air']['hybrid'], sc_cloud=2)))

@@ -3415,7 +3415,12 @@ extern "C" __global__ void lw_setup(int N, int L_in, const real* par, int NP, in
       fast yo = (fast)((o3lp0 - log(pm)) / o3dlp);
       yo = fminf(fmaxf(yo, 0.f), (fast)(NO3 - 1) - 1e-4f);
       const int io = (int)yo;
+#ifdef O3LAT
+      // (#498) ozone by latitude: the cell's own profile (NO3 x N, radiation.o3_by_lat)
+      const fast xo3 = O3F(o3[(size_t)io * N + i] + (o3[(size_t)(io + 1) * N + i] - o3[(size_t)io * N + i]) * (yo - (fast)io));
+#else
       const fast xo3 = O3F(o3[io] + (o3[io + 1] - o3[io]) * (yo - (fast)io));
+#endif
       // (#217) the layer's own CO2, N2O and CH4 when they are carried as tracers (gx: 3 x L x N, mole fractions), else the planet's
       const real xc = gx ? gx[(size_t)k * N + i] : co2, xn = gx ? gx[(size_t)(L + k) * N + i] : n2o, xm = gx ? gx[(size_t)(2 * L + k) * N + i] : ch4;
       W(s, 5) = (float)((fast)xc * ua); W(s, 6) = (float)(xo3 * ua); W(s, 7) = (float)((fast)xn * ua); W(s, 8) = (float)((fast)xm * ua);

@@ -2,7 +2,7 @@
 and centred pattern correlation against observed climatologies, the statistics behind CMIP's evaluation (Gleckler et al. 2008;
 Bock et al. 2020's ESMValTool metrics), so InSilica's skill sits beside published models' (docs/benchmarks.md).
 
-Fields (a year from a saved state, sampled 4 times a day):
+Fields (a year from a saved state, sampled once in every radiation interval, #497):
   SST          sea surface (ice-free, 60S-60N) against WOA23 1991-2020 annual (tests/data/woa23_sst_n4.npz; n4 only)
   precip       rain and snow against GPCP v2.3 1991-2020 (cache/gpcp-ltm)
   OLR          outgoing longwave against CERES EBAF Ed4.2 2001-2022 (cache/ceres42)
@@ -83,9 +83,10 @@ def main(path, days=365):
     ice = np.zeros((12, g.N))
     n = 0
     t0 = float(w.time.ravel()[0]) / 86400
+    ns = day // w.rad_every            # (#497) once in every radiation interval: the exact daily mean (fixed hours aliased local time)
     for d in range(days):
-        for _ in range(4):
-            w.step(day // 4)
+        for _ in range(ns):
+            w.step(w.rad_every)
             n += 1
             acc['sst'] += w.sea.T[0].get()
             acc['rain'] += p.rain.get() * 86400

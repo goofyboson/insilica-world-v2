@@ -38,7 +38,7 @@ class Hybrid:
             self.cx = cp.zeros((self.L, g.N))
             self.hbl = cp.zeros(g.N)
             self.dissm = cp.zeros(g.E)
-            self.km = g.kernel('hyb_mix', 'hybrid.cu')
+            self.km = g.kernel('hyb_mix', 'hybrid.cu', ('-DSC_AREA',) if self.sc_cloud == 2 else ())   # (#500: compiled only when on)
             self.kmu = g.kernel('hyb_mix_u', 'hybrid.cu')
         self.km(*grid_dims(g.N), (i32(g.N), i32(self.L), i32(self.n), R(self.grav), R(self.cp), R(self.kappa), R(P0), R(w.gas['rd']), R(w.dt),
                                   R(self.kmin), w.h, w.theta, w.q if w.moist else NULL, w.cw if (w.moist and w.cw is not None) else NULL, w.Ts,

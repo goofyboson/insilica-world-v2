@@ -67,6 +67,20 @@ class Dust:
                                                        h, self.dtau, self.dzmax))
 
 
+def o3_by_lat(lat, P):
+    """(#498) Ozone mixing ratio per table pressure and cell (len(P) x N, float32): the AFGL standard atmospheres' profiles
+    (tools/make_o3lat.py; Anderson et al. 1986) blended by latitude, the tropical one to 15 degrees, US standard at 45 (the
+    model's single profile before), subarctic winter from 70, linear between; the lowermost stratosphere's ozone follows the
+    tropopause, high near the poles, low in the tropics."""
+    d = np.load(Path(__file__).resolve().parent / 'data' / 'o3_afgl.npz')
+    assert np.allclose(d['P'], P)
+    a = np.degrees(np.abs(lat))
+    wt = np.clip((45.0 - a) / 30.0, 0, 1)
+    ws = np.clip((a - 45.0) / 25.0, 0, 1)
+    wu = 1 - wt - ws
+    return np.ascontiguousarray((d['tropical'][:, None] * wt + d['us_standard'][:, None] * wu + d['subarctic_winter'][:, None] * ws).astype(np.float32))
+
+
 class Longwave:
     def __init__(self, dg, layers, par, co2=400e-6, n2o=0.32e-6, ch4=1.8e-6, tmode=2, defs=(), cia=None, tables='wide'):
         """cia (#226): another air's CIA pair weights (constants.air_radiation): the wide tables and the pairs' absorption;
@@ -77,6 +91,9 @@ class Longwave:
         self.logk = cp.asarray(np.ascontiguousarray(t['logk']))
         self.planck = cp.asarray(np.ascontiguousarray(t['planck']))
         self.o3 = cp.asarray(t['o3'])
+        self.no3 = len(t['o3'])
+        if '-DO3LAT' in tuple(defs):                               # (#498) ozone by latitude: a profile per cell, NO3 x N
+            self.o3 = cp.asarray(o3_by_lat(np.arcsin(np.clip(dg.host.pos[:, 2], -1, 1)), t['P']))
         P, T, Tp = t['P'], t['T'], t['T_pl']
         self.NC, self.NP, self.NT, self.NG = self.logk.shape
         self.lp0, self.dlp = float(np.log(P[0])), float((np.log(P[0]) - np.log(P[-1])) / (len(P) - 1))
@@ -108,7 +125,7 @@ class Longwave:
         from .gpu import NULL, BLOCK
         self.ks(((g.N + BLOCK - 1) // BLOCK, self.L), (BLOCK,),
                 (i32(g.N), i32(self.L), self.par, i32(self.NP), i32(self.NT), R(self.lp0), R(self.dlp), R(self.t0),
-                 R(self.dtt), self.o3, i32(len(self.o3)), R(self.lp0), R(self.dlp), *(R(x) for x in self.gases), gx if gx is not None else NULL, mu, theta,
+                 R(self.dtt), self.o3, i32(self.no3), R(self.lp0), R(self.dlp), *(R(x) for x in self.gases), gx if gx is not None else NULL, mu, theta,
                  q if q is not None else NULL, cloudo if cloudo is not None else NULL, R(HAZE_SCALE), i32(self.tmode), self.sub,
                  self.dust.dzmax if self.dust is not None else NULL))
         self.k((g.N,), (self.block,), (i32(g.N), i32(self.L), self.par, i32(self.NG), self.logk, self.planck,

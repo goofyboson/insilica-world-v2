@@ -375,9 +375,12 @@ def test_earth_budget(record):
         qs_ = (P_['q_sea'] if P_['q_sea'] > 0 else 1.0) * 0.622 * 611.0 * cp.exp(17.27 * (Ts_ - 273.15) / (Ts_ - 35.85)) / ps_
         return Ts_ + (Tr - Ts_) * f, qs_ + (w.q[bot] - qs_) * f
     o_ = {k: cp.zeros(g.N) for k in ('evap', 'q', 'th', 'ps', 'sw', 'rain', 'T2', 'q2')}
+    # (#497) sampled once in every radiation interval: the sunlight is constant through one, so this is the exact daily mean; four
+    # samples a day at fixed hours aliased each sea's local time (the stratocumulus seas' cloud effect +19% California, -22% Peru)
+    ns_ = day // w.rad_every
     for _ in range(365):
-        for _ in range(4):
-            w.step(day // 4)
+        for _ in range(ns_):
+            w.step(w.rad_every)
             p = w.physics
             o_['evap'] += p.evap; o_['q'] += w.q[bot]; o_['th'] += w.theta[bot]; o_['ps'] += P_['grav'] * w.h.sum(0)
             o_['sw'] += p.cloudo[L + 1]; o_['rain'] += p.rain
@@ -385,7 +388,7 @@ def test_earth_budget(record):
                 T2_, q2_ = two_metre()
                 o_['T2'] += T2_; o_['q2'] += q2_
         relax()
-    o_ = {k: v.get() / (4 * 365) for k, v in o_.items()}
+    o_ = {k: v.get() / (ns_ * 365) for k, v in o_.items()}
     Ta = o_['th'] * (o_['ps'] / P_['p0']) ** P_['kappa']
     es = 611.2 * np.exp(17.67 * (Ta - 273.15) / (Ta - 29.65))
     rhl = o_['q'] / (0.622 * es / (o_['ps'] - 0.378 * es))           # (the bottom layer's own, reported)

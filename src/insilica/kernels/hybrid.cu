@@ -254,7 +254,7 @@ extern "C" __global__ void hyb_mix(int N, int L, int n, real grav, real cp, real
   // deck's turbulence comes from its cloud top's longwave cooling, not the surface; with the surface-driven profile alone K fell to nothing
   // at the top and the decks' layers stayed at 0.7-0.8 of saturation. V_sc = (g / theta dF / (rho cp) z_ml)^(1/3), dF the top layer's
   // radiative cooling (W/m^2), z_ml its top's height; K_sc = 0.85 kappa V_sc z^2 / z_ml (1 - z / z_ml)^(1/2) below it
-  real vsc = 0, zml = 0;
+  real vsc = 0, zml = 0, fsc = 1;
   int kt = bot;
   for (int k = bot; k >= k0; k--) if (zi[k + 1] <= hb) kt = k;
   if (sc > 0 && qrk) {
@@ -264,6 +264,11 @@ extern "C" __global__ void hyb_mix(int N, int L, int n, real grav, real cp, real
     if (cov) {
       const real f = cov[(size_t)kt * N + i];
       dF = f > (real)0.02 ? fmin((real)100, dF / fmax(f, (real)0.1)) : (real)0;
+#ifdef SC_AREA
+      // (#500, sc_cloud 2) the in-cloud cooling stirs the air under the cloud only: the cell's mean exchange and entrainment from it are its
+      // cover's share of the in-cloud ones (a full deck unchanged; scattered cumulus tops no longer mix the whole cell)
+      fsc = fmin((real)1, f);
+#endif
     }
     zml = zi[kt];
     const real rt = pe[kt + 1] / (rd * th[kt] * pib[kt] / cp);
@@ -281,7 +286,7 @@ extern "C" __global__ void hyb_mix(int N, int L, int n, real grav, real cp, real
       K = fmax(kmin, (real)0.4 * wsz * zz * f * f);
       kl[k] = (real)0.4 * wsz * zz * f * f;
     }
-    if (vsc > 0 && zz < zml) K += sc * (real)0.85 * (real)0.4 * vsc * zz * zz / zml * sqrt(1 - zz / zml);
+    if (vsc > 0 && zz < zml) K += fsc * sc * (real)0.85 * (real)0.4 * vsc * zz * zz / zml * sqrt(1 - zz / zml);
     const real Ti = (real)0.5 * (th[k] * pib[k] + th[k + 1] * pib[k + 1]) / cp, rho = pe[k + 1] / (rd * Ti);
     const real dp = (real)0.5 * (pe[k + 2] - pe[k]);
     c[k] = rho * rho * grav * K / dp;
@@ -294,7 +299,7 @@ extern "C" __global__ void hyb_mix(int N, int L, int n, real grav, real cp, real
   if (ent > 0 && kt - 1 >= k0 - 1 && kt >= 1) {
     const real qa = q ? q[(size_t)(kt - 1) * N + i] : (real)0, qt_ = q ? q[(size_t)kt * N + i] : (real)0;
     const real dtv = fmax((real)0.5, th[kt - 1] * (1 + (real)0.61 * qa) - th[kt] * (1 + (real)0.61 * qt_));
-    const real we = ent * (wm * wm * wm + vsc * vsc * vsc) / (fmax(hb, (real)50) * grav * dtv / (th[kt] * (1 + (real)0.61 * qt_)));
+    const real we = ent * (wm * wm * wm + fsc * vsc * vsc * vsc) / (fmax(hb, (real)50) * grav * dtv / (th[kt] * (1 + (real)0.61 * qt_)));
     const real rho = pe[kt] / (rd * (real)0.5 * (th[kt - 1] * pib[kt - 1] + th[kt] * pib[kt]) / cp);
     if (kt - 1 >= k0) c[kt - 1] += rho * fmin(we, (real)0.05);
   }

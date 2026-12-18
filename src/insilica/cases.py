@@ -1578,3 +1578,7 @@ def _strat_trop(base, strat=HS_STARS, trop=HW_TROP, top_tau=5.0):
 
 
 PRESETS['earth10hzw'] = _strat_trop(PRESETS['earth10hzj20'])
+# (#493) trial: a spectrum of plumes (#327, #329): a core (30% of the closure mass at 0.3x the IFS's entrainment), a congestus (30% at
+# 2x) and the rest at the rate that keeps the mass-weighted mean the IFS's (0.775x): detrainment peaks near the outflow and mid-levels
+PRESETS['earth10hzj3'] = dict(PRESETS['earth10hzj'], air=dict(PRESETS['earth10hzj']['air'], physics=dict(PRESETS['earth10hzj']['air']['physics'], core=0.3, core_ent=0.3, cong=0.3, cong_ent=2.0)))
+PRESETS['earth10hzw3'] = dict(PRESETS['earth10hzw'], air=dict(PRESETS['earth10hzw']['air'], physics=dict(PRESETS['earth10hzw']['air']['physics'], core=0.3, core_ent=0.3, cong=0.3, cong_ent=2.0)))

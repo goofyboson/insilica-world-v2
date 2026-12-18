@@ -1588,3 +1588,5 @@ PRESETS['earth10hzjd'] = dict(PRESETS['earth10hzj'], air=dict(PRESETS['earth10hz
 # (#494) trial: and the stratocumulus-topped boundary layer's cloud-top cooling driving its mixing from above, with entrainment at its top
 # (Lock et al. 2000: #354's sc, #355's sc_cloud, Lock's A = 0.23)
 PRESETS['earth10hzw3dl'] = dict(PRESETS['earth10hzw3d'], air=dict(PRESETS['earth10hzw3d']['air'], hybrid=dict(PRESETS['earth10hzw3d']['air']['hybrid'], sc=1.0, sc_cloud=1, ent=0.23)))
+PRESETS['earth10hzwdl'] = dict(PRESETS['earth10hzw'], air=dict(PRESETS['earth10hzw']['air'], physics=dict(PRESETS['earth10hzw']['air']['physics'], deep_dp=20000.0),
+                                                              hybrid=dict(PRESETS['earth10hzw']['air']['hybrid'], sc=1.0, sc_cloud=1, ent=0.23)))

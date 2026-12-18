@@ -60,6 +60,7 @@ Started at the March equinox from WOA23, the Southern Ocean's first summer heats
 | `earth10hzj` + `thin_skip` | +8.5 | thin layers share wind with the nearest massive ones (#467): neutral at n = 4; the n = 6 tests' Earth runs with it |
 | `earth10hzjy` + `thin_skip` | +8.6 | both (the candidate package): SST −0.65 K, RMSE 2.20; clouds −27.7, r 0.44 |
 | `earth10hzj` + `top_tau` 20 d + `revap_rhl` 0.9 (#484, adopted) | +8.1 | precipitation RMSE 1.61, SD ratio 0.97; land rain 2.49 against 2.26 |
+| `earth10hzwdl`: 25 layers + IFS deep criterion + Lock mixing (#495, trial) | +11.8 | absorbed −1.3; clouds −20.9, r 0.48 (best); OLR −12.0; clear-sky −10.4 |
 | n = 6 tests' Earth (`thin_skip`, then the package) | +5.1 | SST −2.72 K, RMSE 3.36; clouds −30.5, r 0.59; ice March north 15.1, September south 15.6 Mkm² |
 
 ## InSilica at n = 4 (~480 km cells), coupled equilibrium

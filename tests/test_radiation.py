@@ -155,7 +155,7 @@ def test_longwave(record):
         w.step(24, graph=False)
         w.physics.radiate(w.h, w.theta, w.Ts, w.time, w.rad_every * w.dt, q=w.q, cw=w.cw)
         lw, L, N = w.physics.lw, w.L, w.grid.N
-        sub, radf, Ts = lw.sub.get().reshape(4 * L, 15, N), lw.radf.get(), w.Ts.get()
+        sub, radf, Ts = lw.sub.get()[:4 * L * 15].reshape(4 * L, 15, N), lw.radf.get(), w.Ts.get()   # (#492: the buffer holds 16 rows per sub-level for QPART; 15 used without)
         tk, C = (t, None) if gases is None else (sets['wide'][0], lw.cia.get().astype(float))
         RW = L + 1
         refl = 1 - float(w.physics.p['eps_s']) if w.physics.p.get('lw_refl', 0) > 0 else 0.0   # (#366) the surface's reflection

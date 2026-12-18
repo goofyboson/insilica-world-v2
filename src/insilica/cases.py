@@ -1637,3 +1637,7 @@ PRESETS['earth10hzwdoi'] = dict(PRESETS['earth10hzwdo'], iface_U=40.0)
 # a 2 m humidity of 0.74)
 PRESETS['earth10hzwds'] = dict(PRESETS['earth10hzwdo'], air=dict(PRESETS['earth10hzwdo']['air'],
                                hybrid=dict(PRESETS['earth10hzwdo']['air']['hybrid'], sc_cloud=2)))
+# trial: the tests' Earth (#488) with #498's physics: ozone by latitude and the surface's measured emissivity
+PRESETS['earth10hzvso'] = dict(PRESETS['earth10hzvs'], air=dict(PRESETS['earth10hzvs']['air'],
+                               physics=dict(PRESETS['earth10hzvs']['air']['physics'], eps_s=0.98,
+                                            air_defs=list(PRESETS['earth10hzvs']['air']['physics'].get('air_defs') or []) + ['-DO3LAT'])))

@@ -1590,3 +1590,25 @@ PRESETS['earth10hzjd'] = dict(PRESETS['earth10hzj'], air=dict(PRESETS['earth10hz
 PRESETS['earth10hzw3dl'] = dict(PRESETS['earth10hzw3d'], air=dict(PRESETS['earth10hzw3d']['air'], hybrid=dict(PRESETS['earth10hzw3d']['air']['hybrid'], sc=1.0, sc_cloud=1, ent=0.23)))
 PRESETS['earth10hzwdl'] = dict(PRESETS['earth10hzw'], air=dict(PRESETS['earth10hzw']['air'], physics=dict(PRESETS['earth10hzw']['air']['physics'], deep_dp=20000.0),
                                                               hybrid=dict(PRESETS['earth10hzw']['air']['hybrid'], sc=1.0, sc_cloud=1, ent=0.23)))
+
+
+# (#496) trial: #495's physical state with the zone in 12 layers (#474's fine zone): Lock's cloud-top mixing on a resolved inversion
+def earth10hswz_build(g, n=HF_N, frac=HF_FRAC):
+    global H4_N, H4_FRAC
+    keep = H4_N, H4_FRAC
+    H4_N, H4_FRAC = n, tuple(frac)
+    try:
+        return earth10hsw_build(g)
+    finally:
+        H4_N, H4_FRAC = keep
+
+
+def _fine_zone2(base, n=HF_N, frac=HF_FRAC):
+    air = base['air']
+    st = [s for s in air['physics']['theta_stars'] if True]
+    st = st[:len(st) - H4_N] + [305.0] * n
+    return dict(base, build=lambda g: earth10hswz_build(g, n, frac), stress=[0.0] * (len(st) + 1),
+                air=dict(air, hybrid=dict(air['hybrid'], n=n, frac=tuple(frac), multi=1), physics=dict(air['physics'], theta_stars=st, hyb_n=float(n))))
+
+
+PRESETS['earth10hzwdlf'] = _fine_zone2(PRESETS['earth10hzwdl'])

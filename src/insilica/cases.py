@@ -1582,3 +1582,9 @@ PRESETS['earth10hzw'] = _strat_trop(PRESETS['earth10hzj20'])
 # 2x) and the rest at the rate that keeps the mass-weighted mean the IFS's (0.775x): detrainment peaks near the outflow and mid-levels
 PRESETS['earth10hzj3'] = dict(PRESETS['earth10hzj'], air=dict(PRESETS['earth10hzj']['air'], physics=dict(PRESETS['earth10hzj']['air']['physics'], core=0.3, core_ent=0.3, cong=0.3, cong_ent=2.0)))
 PRESETS['earth10hzw3'] = dict(PRESETS['earth10hzw'], air=dict(PRESETS['earth10hzw']['air'], physics=dict(PRESETS['earth10hzw']['air']['physics'], core=0.3, core_ent=0.3, cong=0.3, cong_ent=2.0)))
+# (#494) trials: the IFS's deep updraft (deep only with 200 hPa of cloud, #362, #465) with the spectrum on 25 layers, and alone
+PRESETS['earth10hzw3d'] = dict(PRESETS['earth10hzw3'], air=dict(PRESETS['earth10hzw3']['air'], physics=dict(PRESETS['earth10hzw3']['air']['physics'], deep_dp=20000.0)))
+PRESETS['earth10hzjd'] = dict(PRESETS['earth10hzj'], air=dict(PRESETS['earth10hzj']['air'], physics=dict(PRESETS['earth10hzj']['air']['physics'], deep_dp=20000.0)))
+# (#494) trial: and the stratocumulus-topped boundary layer's cloud-top cooling driving its mixing from above, with entrainment at its top
+# (Lock et al. 2000: #354's sc, #355's sc_cloud, Lock's A = 0.23)
+PRESETS['earth10hzw3dl'] = dict(PRESETS['earth10hzw3d'], air=dict(PRESETS['earth10hzw3d']['air'], hybrid=dict(PRESETS['earth10hzw3d']['air']['hybrid'], sc=1.0, sc_cloud=1, ent=0.23)))

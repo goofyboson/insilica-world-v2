@@ -3275,7 +3275,13 @@ extern "C" __global__ void hs_column(int N, int L, const real* par, const real* 
   real pt = 0;
   for (int k = 0; k < L; k++) {
     const real pbar = p_of(pib[k], P);
+#ifdef HSSTAB
+    // (diagnostic variant, compiled only with -DHSSTAB=<K>: the equilibrium's static stability the same at every latitude, HSSTAB K per e-fold of
+    // pressure, in place of 10 cos^2 phi: Held & Suarez's polar column is neutral, a hard case for theta layers)
+    real Teq = (315 - 60 * s2 - (real)HSSTAB * log(pbar / P.p0)) * pow(pbar / P.p0, P.kappa);
+#else
     real Teq = (315 - 60 * s2 - 10 * log(pbar / P.p0) * c2) * pow(pbar / P.p0, P.kappa);
+#endif
     if (Teq < 200) Teq = 200;
     const real theq = Teq * P.cp / pib[k];
     const real st = pt / ps, sb = pb[k] / ps;

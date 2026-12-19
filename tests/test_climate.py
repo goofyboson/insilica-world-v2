@@ -151,7 +151,7 @@ def test_climate_coupled(record):
 
 @pytest.mark.xdist_group('grid5')
 def test_ridge(record):
-    """RIDGE v1's T3.6 and T3.7 on `ridge` (n = 5, year 2): the ridge top's cooling against the adjacent sea; the rain shadow (windward against lee slope) reported, a known shortfall (#84)"""
+    """RIDGE v1's T3.6 and T3.7 on `ridge` (n = 5, year 2): the ridge top's cooling against the adjacent sea; the rain shadow (lee against windward slope) > 2× (#502: counted, #84's report-only ended)"""
     w0 = World(5, 'ridge')
     w, _ = runcache.spun_up('ridge-n5', lambda: World(5, 'ridge'), _year_ticks(w0, 1))
     g, per = w.grid, int(round(86400 / w.dt))
@@ -171,10 +171,10 @@ def test_ridge(record):
     m = lambda f, c: float(np.sum(g.areaCell[c] * f[c]) / g.areaCell[c].sum())
     cool = m(T, coast) - m(T, core)
     shadow = m(rain, west) / m(rain, east)
-    ok = cool > 10 and bool(cp.isfinite(w.u).all())
+    ok = cool > 10 and shadow > 2 and bool(cp.isfinite(w.u).all())   # (#502, owner: no known failures)
     record('RIDGE', f'ridge top {m(T, core):.1f} K, adjacent sea {m(T, coast):.1f} K ({cool:.1f} K colder); rain mm/yr west {m(rain, west):.0f}, '
-           f'core {m(rain, core):.0f}, east {m(rain, east):.0f} (×{shadow:.2f}; reported, target > 2×, #84)',
-           'ridge top > 10 K colder; rain shadow reported', ok)
+           f'core {m(rain, core):.0f}, east {m(rain, east):.0f} (×{shadow:.2f})',
+           'ridge top > 10 K colder; rain shadow > 2×', ok)
     assert ok
 
 
@@ -294,21 +294,21 @@ def test_weather(record):
         if r.sum() > 0:
             share.append(r[:max(1, len(r) // 5)].sum() / r.sum())
     top20 = float(np.median(share))
-    # B10 (report only): tropical rain clumps that move
+    # B10: tropical rain clumps that move
     tro = np.abs(lat) <= 10
     rows = np.clip(((lat[tro] + 10) // 2).astype(int), 0, 9)
     wet_row = int(np.argmax(np.bincount(rows, weights=R[:, tro].mean(0), minlength=10)))
     clump = float(np.median([R[d, tro][rows == wet_row].max() / max(R[d, tro][rows == wet_row].mean(), 1e-12) for d in range(days)]))
     corr = float(np.median([np.corrcoef(R[d, tro], R[d - 5, tro])[0, 1] for d in range(5, days)]))
-    # B9 is a recorded near miss (#63: CV 0.97, 50% at n = 5), reported against its threshold until it is revisited at
-    # n = 6 / with the ocean; B4 decides
+    # (#502, owner: no known failures) B9 and B10 counted against their thresholds (#63's near miss and v1's B10 no longer reported only)
     b9 = cv > 1 and top20 > 0.5
-    ok = b4 > 0.2
+    b10 = clump > 2 and corr < 0.5
+    ok = b4 > 0.2 and b9 and b10
     record('WEATHER', f'after {WEATHER_SPIN_YEARS} year, 60 days: B4 eddy / mean-flow kinetic energy at 30–60° in the troposphere (#60) {b4:.2f}; B9 mid-latitude daily rain '
            f'coefficient of variation {cv:.2f}, wettest 20% of cells at 45° get {top20 * 100:.0f}% of the rain (median day), '
-           f'{"meets" if b9 else "misses"} > 1 and > 50% (known near miss, #63); '
-           f'B10 (report only) wettest tropical row max/mean {clump:.2f}, 5-day map correlation {corr:.2f}',
-           'B4 > 0.2; B9 reported against CV > 1 and > 50% (#63); B10 reported (v1: > 2 and < 0.5)', ok)
+           f'{"meets" if b9 else "misses"} > 1 and > 50%; '
+           f'B10 wettest tropical row max/mean {clump:.2f}, 5-day map correlation {corr:.2f}',
+           'B4 > 0.2; B9 CV > 1 and > 50%; B10 > 2 and < 0.5', ok)
     assert ok
 
 

@@ -185,6 +185,7 @@ def test_longwave(record):
 
 
 EARTH_PRESET = os.environ.get('INSILICA_EARTH', 'earth10hzj')  # (#488: the stratosphere resolved, 23 layers, an absorbing lid; #484: with revap_rhl 0.9; #480: with top_tau 20 d; #479: with thin_skip and DRYW; #462, owner 2026-12-15: 'Yes, switch it': the hybrid air in 20 layers over the hybrid ocean, started from WOA23; #455: earth10hj over the 3-layer ocean; #406: another preset by INSILICA_EARTH)
+EARTH_N = int(os.environ.get('INSILICA_EARTH_N', '4'))   # (#503) the Earth test's grid level (n = 4; INSILICA_EARTH_N for another)
 EARTH_SPIN_YEARS = 3                             # coupled years from the start (#117; since #462 from WOA23's ocean)
 EARTH_CYCLES = (0, 0)                            # (#462) no asynchronous cycles: the spin-up stored the planet's imbalance in a thermocline 6-20 K warm and lost the sea's skill (#458, #461); before, (1 coupled + 20 ocean-only years) x 5, then a coupled year (#107, #117)
 OLD_CYCLES = (5, 20)                             # (the asynchronous equilibrium, still TIDES' earth10)
@@ -193,7 +194,7 @@ OLD_CYCLES = (5, 20)                             # (the asynchronous equilibrium
 def _earth_equilibrium(preset=None, cycles=None):
     from insilica import spinup
     preset, cycles = preset or EARTH_PRESET, cycles or EARTH_CYCLES
-    w = World(4, preset)                       # (#462: the tests' Earth, WOA23's ocean and 3 coupled years; #310 ... #125: the earlier Earths, their layers in SPEC)
+    w = World(EARTH_N, preset)                 # (#462: the tests' Earth, WOA23's ocean and 3 coupled years; #310 ... #125: the earlier Earths, their layers in SPEC)
     year = int(round(365 * 86400 / w.dt))
     w.step(EARTH_SPIN_YEARS * year)
     if cycles[0] == 0:
@@ -234,7 +235,7 @@ def _winds(w, usum, hsum, S):
 def test_earth_budget(record):
     """EARTH earth10's global energy budget with the k-tables, all-sky and clear-sky, against measured (V2-6a, SPEC #109, #112; earth4 since #125, earth5 since #129, earth6 since #142, earth7 since #153, earth8 since #248, earth9 since #260, earth10 since #310)"""
     from insilica import runcache
-    w = runcache.spun_up(f'{EARTH_PRESET}-n4-eq{EARTH_SPIN_YEARS}x{EARTH_CYCLES[0]}x{EARTH_CYCLES[1]}', _earth_equilibrium, 0)[0]
+    w = runcache.spun_up(f'{EARTH_PRESET}-n{EARTH_N}-eq{EARTH_SPIN_YEARS}x{EARTH_CYCLES[0]}x{EARTH_CYCLES[1]}', _earth_equilibrium, 0)[0]
     L, RW = w.L, w.L + 1
     a = cp.asarray(w.grid.areaCell / w.grid.areaCell.sum())
     acc = {k: cp.zeros(()) for k in EARTH_BUDGET}
@@ -257,7 +258,7 @@ def test_earth_budget(record):
     err = {k: m[k] / EARTH_BUDGET[k] - 1 for k in m}
     names = dict(sun='absorbed sunlight', olr='OLR', olrc='clear-sky OLR', lwdn='surface longwave down', sws='surface sunlight')
     ok = all(abs(e) <= 0.05 for e in err.values())
-    record('EARTH', f'{EARTH_PRESET}, n = 4, ' + (f'({EARTH_SPIN_YEARS} coupled years from the start' if EARTH_CYCLES[0] == 0 else f'at equilibrium ({EARTH_SPIN_YEARS} coupled years, {EARTH_CYCLES[0]} × (1 coupled + {EARTH_CYCLES[1]} ocean-only), 1 coupled') + '; the next year): ' + '; '.join(f'{names[k]} {m[k]:.1f} against {EARTH_BUDGET[k]:.0f} ({err[k] * 100:+.1f}%)' for k in m)
+    record('EARTH', f'{EARTH_PRESET}, n = {EARTH_N}, ' + (f'({EARTH_SPIN_YEARS} coupled years from the start' if EARTH_CYCLES[0] == 0 else f'at equilibrium ({EARTH_SPIN_YEARS} coupled years, {EARTH_CYCLES[0]} × (1 coupled + {EARTH_CYCLES[1]} ocean-only), 1 coupled') + '; the next year): ' + '; '.join(f'{names[k]} {m[k]:.1f} against {EARTH_BUDGET[k]:.0f} ({err[k] * 100:+.1f}%)' for k in m)
            + f'; net {m["sun"] - m["olr"]:+.1f}',
            'each within 5%', ok)
 
@@ -326,7 +327,7 @@ def test_earth_budget(record):
     # SST (V2-7b, SPEC #311): the same year's sea surface against WOA23's annual 1991-2020 (tools/woa_sst.py): the global bias and rms
     # over the sea WOA covers, and the zonal bias in 10° bands 60°S–60°N; limits agreed after the first numbers (#305, #311): bias within
     # ±1 K, rms ≤ 4 K, each 10° band 40°S–40°N within ±2.5 K (poleward of 40° reported: Part 2's ocean)
-    woa = np.load(Path(__file__).resolve().parent / 'data' / 'woa23_sst_n4.npz')['sst']
+    woa = np.load(Path(__file__).resolve().parent / 'data' / f'woa23_sst_n{EARTH_N}.npz')['sst']
     A_, land = g.areaCell, w.land.get().astype(bool)
     sm = ~land & np.isfinite(woa)
     dT = np.where(sm, tsum.get() / S - 273.15 - np.nan_to_num(woa), 0.0)
@@ -396,7 +397,7 @@ def test_earth_budget(record):
     sc = sm & (((lat >= 15) & (lat < 30) & (lon >= -140) & (lon < -115)) | ((lat >= -30) & (lat < -10) & (lon >= -95) & (lon < -75))
                | ((lat >= -30) & (lat < -10) & (lon >= -5) & (lon < 12)))
     av = lambda x, msk: float(np.average(x[msk], weights=A_[msk]))
-    cer = np.load(Path(__file__).resolve().parent / 'data' / 'ceres_swcre_n4.npz')['swcre']
+    cer = np.load(Path(__file__).resolve().parent / 'data' / f'ceres_swcre_n{EARTH_N}.npz')['swcre']
     swb = [(av(o_['sw'], sm & (lat >= x) & (lat < x + 10)), av(cer, sm & (lat >= x) & (lat < x + 10))) for x in range(-60, 60, 10)]
     zr = zmb(o_['rain'] * 86400.0, 10)
     ev, rht, scm, sco = av(o_['evap'], trop) * 86400, av(rh, trop), av(o_['sw'], sc), av(cer, sc)

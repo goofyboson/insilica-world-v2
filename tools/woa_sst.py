@@ -11,9 +11,10 @@ import h5py
 import numpy as np
 
 
-def main(d):
+def main(d, n=4):
+    """n (#503): the grid level; the radius 2.5 degrees at n = 4, halved per level (about half a cell spacing)"""
     from insilica import grid as gridmod
-    g = gridmod.get(4)
+    g = gridmod.get(n)
     f = h5py.File(d + '/woa23_decav91C0_t00_01.nc', 'r')
     t = f['t_an'][0, 0].astype(float)
     lat, lon = f['lat'][:].astype(float), f['lon'][:].astype(float)
@@ -25,16 +26,16 @@ def main(d):
     X, T, W = x[ok], t[ok], np.cos(LA[ok])
     c = np.stack([np.cos(g.lat) * np.cos(g.lon), np.cos(g.lat) * np.sin(g.lon), np.sin(g.lat)], -1)
     out = np.full(g.N, np.nan)
-    near = np.cos(np.radians(2.5))
+    near = np.cos(np.radians(2.5 * 2.0 ** (4 - n)))
     for i in range(g.N):
         m = X @ c[i] > near
         if m.any():
             out[i] = np.average(T[m], weights=W[m])
     out = np.where(np.isfinite(out), np.maximum(out, -1.8), np.nan)
-    p = Path(__file__).resolve().parents[1] / 'tests' / 'data' / 'woa23_sst_n4.npz'
+    p = Path(__file__).resolve().parents[1] / 'tests' / 'data' / f'woa23_sst_n{n}.npz'
     np.savez(p, sst=out)
     print(f'{p}: {int(np.isfinite(out).sum())} of {g.N} cells, {np.nanmin(out):.2f} to {np.nanmax(out):.2f} C')
 
 
 if __name__ == '__main__':
-    main(sys.argv[1])
+    main(sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 4)

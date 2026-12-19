@@ -24,9 +24,10 @@ def field(d, v):
     return x[10:166].mean(0), var['lat'].data().astype(float), var['lon'].data().astype(float)   # (Jan 2001 to Dec 2013: 13 years)
 
 
-def main(d):
+def main(d, n=4):
+    """n (#503): the grid level; the radius 2.5 degrees at n = 4, halved per level (about half a cell spacing)"""
     from insilica import grid as gridmod
-    g = gridmod.get(4)
+    g = gridmod.get(n)
     up, lat, lon = field(d, 'rsut')
     clr, _, _ = field(d, 'rsutcs')
     cre = clr - up
@@ -35,12 +36,12 @@ def main(d):
     X = np.stack([np.cos(LA) * np.cos(LO), np.cos(LA) * np.sin(LO), np.sin(LA)], -1).reshape(-1, 3)
     C, W = cre.reshape(-1), np.cos(LA).reshape(-1)
     c = np.stack([np.cos(g.lat) * np.cos(g.lon), np.cos(g.lat) * np.sin(g.lon), np.sin(g.lat)], -1)
-    near = np.cos(np.radians(2.5))
+    near = np.cos(np.radians(2.5 * 2.0 ** (4 - n)))
     out = np.array([np.average(C[m], weights=W[m]) for m in (X @ c[i] > near for i in range(g.N))])
-    p = Path(__file__).resolve().parents[1] / 'tests' / 'data' / 'ceres_swcre_n4.npz'
+    p = Path(__file__).resolve().parents[1] / 'tests' / 'data' / f'ceres_swcre_n{n}.npz'
     np.savez(p, swcre=out)
     print(f'{p}: global {np.average(cre, weights=np.cos(LA)):.1f} W/m2 (1-degree), cells {out.min():.1f} to {out.max():.1f}')
 
 
 if __name__ == '__main__':
-    main(sys.argv[1])
+    main(sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 4)

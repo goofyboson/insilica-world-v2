@@ -52,7 +52,7 @@ Fs = lambda s: (s - 0.7) ** 2 / 0.6 if s > 0.7 else 0.0
 sh = np.array([Fs(b) - Fs(a) for a, b in sig]); sh /= max(sh.sum(), 1e-12)
 base = PRESETS['held_suarez_hyb']
 if NZ:
-    air = dict(base['air'], hybrid=dict(base['air']['hybrid'], n=NZ, frac=FRAC, top=TOP, ),
+    air = dict(base['air'], hybrid=dict(base['air']['hybrid'], n=NZ, frac=FRAC, top=TOP, **json.loads(os.environ.get('HYB', '{}'))),
                physics=dict(base['air'].get('physics', {}), theta_stars=list(STARS) + [305.0] * NZ, hyb_n=float(NZ)))
     stress = [0.0] * (len(STARS) + 1) + [SURFACE_DRAG * s for s in sh]
 else:
@@ -88,7 +88,7 @@ for d in range(D - D0):
         nn += 1
 for k in acc: acc[k] /= nn
 eke = 0.5 * (acc['uu'] - acc['uj'] ** 2 + acc['vv'] - acc['vj'] ** 2); uv = acc['uv'] - acc['uj'] * acc['vj']
-print(f'HSSTAB={os.environ.get("HSSTAB")} THIN={os.environ.get("THIN")} TSKIP={os.environ.get("TSKIP")} NZ={NZ} PLAIN={os.environ.get("PLAIN")} hs_ml n={n} days {D0}-{D} L={L} stars={STARS} visc4={spec.get("visc4_U")} iface={spec.get("iface_U")}')
+print(f'HYB={os.environ.get("HYB")} HSSTAB={os.environ.get("HSSTAB")} THIN={os.environ.get("THIN")} TSKIP={os.environ.get("TSKIP")} NZ={NZ} PLAIN={os.environ.get("PLAIN")} hs_ml n={n} days {D0}-{D} L={L} stars={STARS} visc4={spec.get("visc4_U")} iface={spec.get("iface_U")}')
 print('lat | u_bot  u_jet(305-380)  EKE  u\'v\'(poleward-signed)')
 for c in range(5, 90, 5):
     mN = (lat >= c - 2.5) & (lat < c + 2.5); mS = (lat <= -c + 2.5) & (lat > -c - 2.5)

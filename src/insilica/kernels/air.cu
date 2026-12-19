@@ -3872,3 +3872,43 @@ extern "C" __global__ void sw_column(int N, int L_in, const real* par, int NG, c
     swf[(size_t)r * N + i] = sum;
   }
 }
+
+// (#505) A layer at its floor kept within its edges after the step's exchanges, remap and mixing too (the column's rule, V2-6b, #237, applied once
+// more where the transport left it): with its radiation seen through (LWSLIV), nothing else held a floor-mass class's theta, and the zone's
+// remap and the crossings' exchange carried a 265-275 K sliver to 16 K within a year, its theta entering every layer's Montgomery potential.
+// Its heat beyond goes to the nearest layer with mass; the column's energy unchanged.
+extern "C" __global__ void floor_theta(int N, int L, const real* par, const real* mu_in, real* theta) {
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i >= N) return;
+  const Par P = unpack(par);
+  real mu[LMAX], th[LMAX], pb[LMAX], pib[LMAX];
+  for (int k = 0; k < L; k++) { mu[k] = mu_in[(size_t)k * N + i]; th[k] = theta[(size_t)k * N + i]; }
+  layer_exner(L, mu, P, pb, pib);
+  const int bot = L - 1;
+  auto give = [&](int k, real tn) {
+    int n = -1;
+    for (int j = k + 1; j < L && n < 0; j++) if (mu[j] > 2 * P.floor_) n = j;
+    for (int j = k - 1; j >= 0 && n < 0; j--) if (mu[j] > 2 * P.floor_) n = j;
+    if (n < 0) return;
+    th[n] += mu[k] * pib[k] * (th[k] - tn) / (mu[n] * pib[n]);
+    th[k] = tn;
+  };
+  // (with the hybrid zone, its layers are the remap's and a floor-mass class sits over the zone's air, often far warmer: each class held
+  // within its own edges only, below the zone's top)
+  const int kz = P.hyb_n > 0 ? L - 1 - P.hyb_n : bot;
+  if (P.hyb_n == 0 && mu[bot] <= 2 * P.floor_) {
+    int n = -1;
+    for (int j = bot - 1; j >= 0 && n < 0; j--) if (mu[j] > 2 * P.floor_) n = j;
+    if (n >= 0 && th[bot] > th[n]) give(bot, th[n]);
+  }
+  for (int k = P.hyb_n > 0 ? kz : bot - 1; k >= 0; k--) {
+    if (mu[k] > 2 * P.floor_) continue;
+    real lo = tstar(k, L, P), hi = k ? tstar(k - 1, L, P) : lo;
+    // (the coldest class over the zone, open below (its lower theta* the zone's placeholder): one class's width under its top, as the class above)
+    if (P.hyb_n > 0 && k == kz && k >= 2) lo = hi - (tstar(k - 2, L, P) - hi);
+    if (P.hyb_n == 0 && th[k + 1] > lo) { lo = th[k + 1]; hi = fmax(hi, lo); }
+    const real tn = fmin(fmax(th[k], lo), hi);
+    if (tn != th[k]) give(k, tn);
+  }
+  for (int k = 0; k < L; k++) theta[(size_t)k * N + i] = th[k];
+}

@@ -1682,3 +1682,6 @@ PRESETS['ridge_m'] = dict(PRESETS['aqua_m'], build=lambda g: aquam_build(g, ridg
 PRESETS['earth10hzvsl'] = dict(PRESETS['earth10hzvso'], air=dict(PRESETS['earth10hzvso']['air'],
                                physics=dict(PRESETS['earth10hzvso']['air']['physics'],
                                             air_defs=list(PRESETS['earth10hzvso']['air']['physics']['air_defs']) + ['-DLWSLIV=300'])))
+# trial: #505's transparent slivers with the floor-mass layers held within their edges after the exchanges too
+PRESETS['earth10hzvsf'] = dict(PRESETS['earth10hzvsl'], air=dict(PRESETS['earth10hzvsl']['air'],
+                               physics=dict(PRESETS['earth10hzvsl']['air']['physics'], floor_th=1.0)))

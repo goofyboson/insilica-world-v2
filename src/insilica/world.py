@@ -475,6 +475,8 @@ class World:
                     self.core.exchange(self.hyb.wx, self.h, self.u, self.M, self.psi, theta=self.theta, visc=False, plm=self.hyb.plm > 0)
                     if self.hyb.mixing:                    # (H2, #353) the boundary layer's eddy diffusion through the zone
                         self.hyb.mix(self)
+                if 'floor_theta' in self.physics.k:        # (#505) the floor-mass layers' theta within their edges again
+                    self.physics.floor_theta(self.h, self.theta)
                 if self.gas_on:                            # (#217) the exchange's own moves already carried them in the column; their sources
                     gN, i32, R = grid_dims(self.grid.N), np.int32, self.dg.dtype.type
                     G = i32(len(GAS_TRACERS))

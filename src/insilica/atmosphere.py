@@ -90,6 +90,8 @@ class AirPhysics:
         # compiled for this many layers: the column's arrays then fit in registers, not local memory (V2-5)
         self.defs = (f'-DNL={layers}',) + tuple(self.p.get('air_defs') or ()) + (('-DRHC',) if self.p.get('rhc_top', 0) > 0 else ())   # (#451: compiled only when on)   # (#216: the air's constants)
         self.k = {n: dg.kernel(n, 'air.cu', self.defs) for n in ('air_column', 'advance_time', 'cell_speed', 'cell_speed_perot', 'hs_column', 'surface_layer', 'frost_mass', 'bulk_drag', 'ground_stress')}
+        if self.p.get('floor_th', 0) > 0:                          # (#505) floor-mass layers held within their edges after the exchanges
+            self.k['floor_theta'] = dg.kernel('floor_theta', 'air.cu', self.defs)
         # CO2 frost (V2-7, #236): on the ground (kg/m^2) and each layer's air it took this step (kg/m^2; negative: gave back)
         self.frost = z(N) if self.p['frost'] > 0 else None
         self.co2x = z(layers, N) if self.p['frost'] > 0 else None
@@ -189,6 +191,11 @@ class AirPhysics:
                                           self.salb if self.salb is not None else NULL, self.seps if self.seps is not None else NULL,
                                           self.qrk if self.qrk is not None else NULL))
         k['advance_time']((1,), (1,), (t, R(dt)))
+
+    def floor_theta(self, h, theta):
+        """(#505) Floor-mass layers' theta within their edges (the column's rule) after the step's exchanges, remap and mixing."""
+        g = self.dg
+        self.k['floor_theta'](*grid_dims(g.N), (np.int32(g.N), np.int32(self.L), self.par, h, theta))
 
     def frost_mass(self, h, M, u, theta):
         """(V2-7, #236) The air CO2 frost took or gave this step out of the layers (h, M), its kinetic energy booked as heat."""

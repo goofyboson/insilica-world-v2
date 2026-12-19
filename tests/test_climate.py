@@ -151,9 +151,9 @@ def test_climate_coupled(record):
 
 @pytest.mark.xdist_group('grid5')
 def test_ridge(record):
-    """RIDGE v1's T3.6 and T3.7 on `ridge` (n = 5, year 2): the ridge top's cooling against the adjacent sea; the rain shadow (lee against windward slope) > 2× (#502: counted, #84's report-only ended)"""
-    w0 = World(5, 'ridge')
-    w, _ = runcache.spun_up('ridge-n5', lambda: World(5, 'ridge'), _year_ticks(w0, 1))
+    """RIDGE v1's T3.6 and T3.7 on `ridge_m` (#84's ridge on the current physics, #504; n = 5, year 2): the ridge top's cooling against the adjacent sea; the rain shadow (windward against lee slope) > 2× (#502)"""
+    w0 = World(5, 'ridge_m')
+    w, _ = runcache.spun_up('ridge_m-n5', lambda: World(5, 'ridge_m'), _year_ticks(w0, 1))
     g, per = w.grid, int(round(86400 / w.dt))
     lat, lon = np.degrees(g.lat), np.degrees(np.angle(np.exp(1j * g.lon)))
     band = (np.abs(lat) >= 35) & (np.abs(lat) <= 55)
@@ -244,9 +244,9 @@ def test_climate_land(record):
 
 @pytest.mark.xdist_group('grid5')
 def test_weather(record):
-    """WEATHER Storms and rain of the moist three-layer aquaplanet (n = 5, 60 days): B4 eddy energy, B9 local intermittent rain, B10 moving tropical clusters (report)"""
-    w0 = World(5, 'aqua')
-    w, _ = runcache.spun_up('weather', lambda: World(5, 'aqua'), _year_ticks(w0, WEATHER_SPIN_YEARS))
+    """WEATHER Storms and rain of the moist aquaplanet on the current physics (`aqua_m`, the tests' Earth's air over a slab sea, #504; n = 5, 60 days): B4 eddy energy, B9 local intermittent rain, B10 moving tropical clusters"""
+    w0 = World(5, 'aqua_m')
+    w, _ = runcache.spun_up('weather_m', lambda: World(5, 'aqua_m'), _year_ticks(w0, WEATHER_SPIN_YEARS))
     g = w.grid
     lat = np.degrees(g.lat)
     east = np.stack([-np.sin(g.lon), np.cos(g.lon), np.zeros(g.N)], 1)
@@ -279,7 +279,7 @@ def test_weather(record):
     # dominate the mean-flow energy
     mid = (np.abs(lat) >= 30) & (np.abs(lat) <= 60)
     Um, Vm = zmean(U), zmean(V)
-    tro = slice(1, None) if w.L > 2 else slice(None)
+    tro = slice(int(w.physics.p['edge_k']), None) if w.L > 2 else slice(None)   # (#504: below the stratosphere's layers; aqua's 1)
     ke_mean = float(np.sum((H.mean(0) * (Um ** 2 + Vm ** 2))[tro][:, mid] * g.areaCell[mid]))
     ke_eddy = float(np.sum((H * ((U - Um) ** 2 + (V - Vm) ** 2)).mean(0)[tro][:, mid] * g.areaCell[mid]))
     b4 = ke_eddy / ke_mean

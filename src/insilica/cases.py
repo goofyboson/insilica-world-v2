@@ -1641,3 +1641,44 @@ PRESETS['earth10hzwds'] = dict(PRESETS['earth10hzwdo'], air=dict(PRESETS['earth1
 PRESETS['earth10hzvso'] = dict(PRESETS['earth10hzvs'], air=dict(PRESETS['earth10hzvs']['air'],
                                physics=dict(PRESETS['earth10hzvs']['air']['physics'], eps_s=0.98,
                                             air_defs=list(PRESETS['earth10hzvs']['air']['physics'].get('air_defs') or []) + ['-DO3LAT'])))
+
+
+# (#504) the moist aquaplanet and the ridge world on the current physics (owner 2026-12-18: no known failures; RIDGE's rain shadow and
+# WEATHER's rain were measured on `aqua`, the three-layer air of V2-4 that the Earth retired): the tests' Earth's air (23 layers, its
+# k-tables, plumes and hybrid zone) over a 100 m slab sea, no land (aqua_m) or #84's ridge (ridge_m), started from Earth's sea columns'
+# zonal means at rest; over the ridge the zone's layers thinned in proportion so the column stands in hydrostatic balance on the ground
+def aquam_build(g, terrain=None):
+    H, b, U, x = PRESETS['earth10hzj']['build'](g)
+    land = np.asarray(earth_land(g)[0], dtype=bool)
+    latd = np.degrees(g.lat); band = np.clip(((latd + 90) // 5).astype(int), 0, 35)
+    h, T, Q, Ts = H.copy(), x['theta'].copy(), x['q'].copy(), np.array(x['Ts'], dtype=float).copy()
+    for j in range(36):
+        sea = (band == j) & ~land & (b <= 0)
+        src = sea if sea.any() else (band == j)
+        cells = band == j
+        h[:, cells] = H[:, src].mean(1)[:, None]
+        T[:, cells] = (H[:, src] * x['theta'][:, src]).sum(1)[:, None] / np.maximum(H[:, src].sum(1), 1e-30)[:, None]
+        Q[:, cells] = (H[:, src] * x['q'][:, src]).sum(1)[:, None] / np.maximum(H[:, src].sum(1), 1e-30)[:, None]
+        Ts[cells] = Ts[src].mean()
+    bt = np.zeros(g.N) if terrain is None else np.asarray(terrain(g), dtype=float)
+    if terrain is not None:                                      # the zone (the bottom H4_N layers) thinned over the ground
+        ps0 = h.sum(0) * GRAV
+        ps = ps0 * np.exp(-GRAV * bt / (287.04 * (Ts - 0.0065 * bt / 2)))
+        zone = slice(h.shape[0] - H4_N, h.shape[0])
+        zm = h[zone].sum(0)
+        f = np.clip(1 - (ps0 - ps) / GRAV / zm, 0.05, 1)
+        h[zone] *= f[None]
+        Ts = Ts - 0.0065 * bt
+    keep = {k: v for k, v in x.items() if k not in ('ocean', 'ice', 'theta', 'q', 'Ts')}
+    return h, bt, np.zeros_like(U), dict(keep, theta=T, q=Q, Ts=Ts)
+
+
+PRESETS['aqua_m'] = dict(PRESETS['earth10hzj'], build=aquam_build, land=None, ocean=None, ocean_init=None, tides=False, rough=None,
+                         sso=None, cover=None, nbot=None, shelf=0.0,
+                         air=dict(PRESETS['earth10hzj']['air'], physics=dict(PRESETS['earth10hzj']['air']['physics'], oro=0.0, cover=0.0)))
+PRESETS['ridge_m'] = dict(PRESETS['aqua_m'], build=lambda g: aquam_build(g, ridge_height), land=lambda g: ridge_height(g) > 0)
+# trial: earth10hzvso with near-empty layers transparent to the radiation (#460's LWSLIV at 3 hPa; #505: the floor-mass classes at the zone's
+# top, at stale thetas far outside their class, radiated as hot or cold sheets at 400-1000 K/day and held cloud)
+PRESETS['earth10hzvsl'] = dict(PRESETS['earth10hzvso'], air=dict(PRESETS['earth10hzvso']['air'],
+                               physics=dict(PRESETS['earth10hzvso']['air']['physics'],
+                                            air_defs=list(PRESETS['earth10hzvso']['air']['physics']['air_defs']) + ['-DLWSLIV=300'])))

@@ -1186,6 +1186,14 @@ __device__ void crossing(int L, const Par& P, real* mu, real* th, real* q, const
     if (!got[k]) { edge_density(tstar(k, L, P), tstar(k - 1, L, P), th[k] - dth[k], efa[k], efb[k]); got[k] = true; }
     fa = efa[k]; fb = efb[k];
   };
+#ifdef SIGX
+  // (#505) interface j's mass per kelvin: half of each adjacent layer's mass over the difference of their thetas before the heating
+  // (at least 1 K apart)
+  auto sigx = [&](int j) -> real {
+    const real d = fmax((real)1, (th[j] - dth[j]) - (th[j + 1] - dth[j + 1]));
+    return (real)0.5 * (mu[j] + mu[j + 1]) / d;
+  };
+#endif
   for (int j = 0; j + 1 < L; j++) {
     const int a = j, b = j + 1;                            // the layers above and below interface j
     const real ts_ = tstar(j, L, P);
@@ -1208,9 +1216,16 @@ __device__ void crossing(int L, const Par& P, real* mu, real* th, real* q, const
       if (th[b] >= ts_) { dm = mu[b] - P.floor_; thc = th[b]; }
       else if (b == L - 1) dm = mu[b] * eh / (2 * (ts_ - (th[b] - dth[b])));
       else {                                                // a middle layer's top edge
+#ifdef SIGX
+        // (#505) the mass per kelvin at the interface from the column's resolved stratification across it (the two layers' masses over
+        // their theta difference, before the heating; Hsu & Arakawa 1990), the same for the air crossing up or down, not each layer's
+        // assumed spread at its own edge, which grows without bound as its mean nears the edge and made the crossings grid-scale noise
+        dm = eh * sigx(j);
+#else
         real fa, fb;
         dens(b, fa, fb);
         dm = mu[b] * eh * fb;
+#endif
       }
     }
     const real da = dbot ? dbot[a] : (a == 0 ? dth_up : dth[a]);
@@ -1225,9 +1240,13 @@ __device__ void crossing(int L, const Par& P, real* mu, real* th, real* q, const
       if (th[a] <= ts_) { down = mu[a] - P.floor_; thd = th[a]; }
       else if (a == 0) down = mu[a] * (-da) / (2 * ((th[a] - dth[a]) - ts_));
       else {                                                // a middle layer's bottom edge
+#ifdef SIGX
+        down = (-da) * sigx(j);
+#else
         real fa, fb;
         dens(a, fa, fb);
         down = mu[a] * (-da) * fa;
+#endif
       }
       dm -= down;
       if (gross) gross[2 * j + 1] = down;

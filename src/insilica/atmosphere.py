@@ -158,7 +158,7 @@ class AirPhysics:
         self._speed(u)
         k['surface_layer'](*grid_dims(g.N), (i32(g.N), i32(self.L), self.par, self.uabs, mu, theta, q if q is not None else NULL, Ts,
                                              ice if ice is not None else NULL, land if land is not None else NULL, self.cd, self.ch,
-                                             self.cover if self.cover is not None else NULL))
+                                             self.cover if self.cover is not None else NULL, self.rain if '-DGUSTR' in self.defs else NULL))
 
     def column(self, mu, theta, Ts, u, t, dt, q=None, ice=None, cap=None, qocean=None, qsw=None, land=None, soilcap=None, soil=None, pond=None, snow=None, cw=None, elev=None, firn=None, gx=None):
         """Radiation, surface exchange, heating, (moist: evaporation, condensation, sea ice, convection) and the θ*

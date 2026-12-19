@@ -3202,7 +3202,7 @@ extern "C" __global__ void cell_speed_perot(int N, const real* u, const int* cel
 // the layer's depth, and bulk_gust (m/s) of the mesoscale. Out: cd, ch = rho C_D U, rho C_H U (kg/m^2/s) per cell.
 extern "C" __global__ void surface_layer(int N, int L, const real* par, const real* uabs, const real* mu_in, const real* theta,
                                          const real* qv, const real* Ts, const real* ice, const real* land, real* cd, real* ch,
-                                         const real* lc) {
+                                         const real* lc, const real* rainr) {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= N) return;
   const Par P = unpack(par);
@@ -3220,7 +3220,17 @@ extern "C" __global__ void surface_layer(int N, int L, const real* par, const re
   const real zr = fmax((real)10, (real)0.1 * depth);
   const real dthv = (Ta - T0) + (real)AIR_VF * Ta * (qa - q0);              // air minus surface, virtual (K)
   const real K = 0.4, nu = 1.5e-5, b = 5, c = 5;
-  real U = sqrt(uabs[i] * uabs[i] + P.bulk_gust * P.bulk_gust), Cd = 1e-3, Ch = 1e-3;
+  real G2 = P.bulk_gust * P.bulk_gust;
+#ifdef GUSTR
+  // (#506) the gusts of rain's downdrafts (Redelsperger, Guichard & Mondon 2000, as CAM's and the IFS's): U_g = ln(1 + 6.69 R - 0.476 R^2)
+  // m/s, R the column's rain the step before in cm/day (largest 3.2 m/s at 7 cm/day, held there beyond), added in quadrature
+  if (rainr) {
+    const real R = fmin(fmax(rainr[i] * (real)8640, (real)0), (real)7.03);
+    const real ug = log(1 + (real)6.69 * R - (real)0.476 * R * R);
+    G2 += ug * ug;
+  }
+#endif
+  real U = sqrt(uabs[i] * uabs[i] + G2), Cd = 1e-3, Ch = 1e-3;
   for (int it = 0; it < 4; it++) {
     const real us = fmax(sqrt(Cd) * U, (real)1e-3);
     real z0, zh;
@@ -3239,7 +3249,7 @@ extern "C" __global__ void surface_layer(int N, int L, const real* par, const re
     // the buoyancy flux (m/s K) and the free convection's gusts through the layer's depth
     const real B = -Ch * U * dthv;
     const real ws = B > 0 ? cbrt(P.grav / Ta * B * depth) : (real)0;
-    U = sqrt(uabs[i] * uabs[i] + P.bulk_gust * P.bulk_gust + (real)1.44 * ws * ws);
+    U = sqrt(uabs[i] * uabs[i] + G2 + (real)1.44 * ws * ws);
   }
   cd[i] = rho * Cd * U;
   ch[i] = rho * Ch * U;

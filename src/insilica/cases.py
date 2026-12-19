@@ -1685,3 +1685,12 @@ PRESETS['earth10hzvsl'] = dict(PRESETS['earth10hzvso'], air=dict(PRESETS['earth1
 # trial: #505's transparent slivers with the floor-mass layers held within their edges after the exchanges too
 PRESETS['earth10hzvsf'] = dict(PRESETS['earth10hzvsl'], air=dict(PRESETS['earth10hzvsl']['air'],
                                physics=dict(PRESETS['earth10hzvsl']['air']['physics'], floor_th=1.0)))
+# trial: earth10hzvsf with the gusts of rain's downdrafts in the surface exchange (#506, Redelsperger et al. 2000, -DGUSTR)
+PRESETS['earth10hzvsg'] = dict(PRESETS['earth10hzvsf'], air=dict(PRESETS['earth10hzvsf']['air'],
+                               physics=dict(PRESETS['earth10hzvsf']['air']['physics'],
+                                            air_defs=list(PRESETS['earth10hzvsf']['air']['physics']['air_defs']) + ['-DGUSTR'])))
+# (#508, owner 2026-12-18/19: 'fix it all with real physics', 'fix any and all misses') the tests' Earth: #488's 23 layers with ozone by latitude
+# and the surface's measured emissivity (#498), the floor-mass classes transparent to the radiation and held within their edges (#505), and
+# rain's gusts in the surface exchange (#506). Its Earth test: EARTH, RAIN, SST, OBSERVED SEA pass; WINDS fails on the southern westerlies and
+# jet, as #488's does since #502 counts the jet's position
+PRESETS['earth10hzj'] = PRESETS['earth10hzvsg']

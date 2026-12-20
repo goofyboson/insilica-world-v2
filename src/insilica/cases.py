@@ -1731,3 +1731,11 @@ _KD = PRESETS['earth10hzvwk05']
 PRESETS['earth10hzvwkd'] = dict(_KD, air=dict(_KD['air'], physics=dict(_KD['air']['physics'], deep_dp=20000.0)))
 PRESETS['earth10hzvwkdl'] = dict(PRESETS['earth10hzvwkd'], air=dict(PRESETS['earth10hzvwkd']['air'],
                                  hybrid=dict(PRESETS['earth10hzvwkd']['air']['hybrid'], sc=1.0, sc_cloud=2, ent=0.23)))
+# (#513, trial) with Lock's cloud-top mixing over the whole cell (sc_cloud 1), as #495's state that passed EARTH (surface sunlight +3.4%)
+PRESETS['earth10hzvwkdl1'] = dict(PRESETS['earth10hzvwkdl'], air=dict(PRESETS['earth10hzvwkdl']['air'],
+                                  hybrid=dict(PRESETS['earth10hzvwkdl']['air']['hybrid'], sc_cloud=1)))
+# (#513, trial) the same physics on #495's 25 layers (theta* 360 and 340 K added: the tropical outflow resolved), whose state passed EARTH:
+# #498's ozone and emissivity (earth10hzwdo), #505's slivers and floor thetas, #506's rain gusts, #510-#512's momentum fixes
+_W25 = PRESETS['earth10hzwdo']
+PRESETS['earth10hzvwkd25'] = dict(_W25, wind_cap=2, top_mode=1, air=dict(_W25['air'], physics=dict(_W25['air']['physics'], gw_kel=0.5e-3, floor_th=1.0,
+                                  air_defs=list(_W25['air']['physics']['air_defs']) + ['-DLWSLIV=300', '-DGUSTR'])))

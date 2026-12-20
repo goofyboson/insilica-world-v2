@@ -111,3 +111,35 @@ class EmptyBrake:
         self.k['brake_cell'](*grid_dims(g.N), (i32(g.N), i32(self.L), u, g.cellEdge, self.op, i32(g.E), self.W))
         self.k['brake_edge'](*grid_dims(g.E), (i32(g.N), i32(g.E), i32(self.L), h, g.eI, g.eJ, self.nrm, self.W, R(self.floor),
                                                R(self.thin), R(self.tau), R(dt), u, diss))
+
+
+class EddyLid:
+    """(#511) The lid's damping on the eddies only (top_mode 1): each step the top ntop layers' zonally symmetric wind, U(lat) east and V(lat)
+    north, is fitted to their edge winds by area-weighted least squares in nbin latitude bands; the edge winds relax over tau toward it
+    (drag.cu top_eddy), the kinetic energy removed to diss. The waves are absorbed; the zonal-mean flow keeps its momentum."""
+
+    def __init__(self, dg, grid, tau, ntop, nbin=60):
+        from .cases import edge_east_north
+        lat, _, en, nn = edge_east_north(grid)
+        b = np.clip(((lat + np.pi / 2) / np.pi * nbin).astype(int), 0, nbin - 1)
+        w = grid.le * grid.de
+        sxx, sxy, syy = (np.bincount(b, weights=w * x, minlength=nbin) for x in (en * en, en * nn, nn * nn))
+        det = np.maximum(sxx * syy - sxy * sxy, 1e-30)
+        R = dg.dtype
+        self.ixx, self.ixy, self.iyy = (cp.asarray(x, dtype=R) for x in (syy / det, -sxy / det, sxx / det))
+        self.b, self.ex, self.ey = cp.asarray(b), cp.asarray(en, dtype=R), cp.asarray(nn, dtype=R)
+        self.wx, self.wy = cp.asarray(w * en, dtype=R), cp.asarray(w * nn, dtype=R)
+        self.dg, self.tau, self.nt, self.nbin = dg, float(tau), int(ntop), int(nbin)
+        order = np.argsort(b, kind='stable')
+        self.off = cp.asarray(np.concatenate([[0], np.cumsum(np.bincount(b, minlength=nbin))]).astype(np.int32))
+        self.idx = cp.asarray(order.astype(np.int32)); self.bi = cp.asarray(b.astype(np.int32))
+        self.UV = cp.zeros(2 * self.nt * nbin, dtype=R)
+        self.k = dg.kernel('top_eddy', 'drag.cu'); self.kf = dg.kernel('eddy_fit', 'drag.cu')
+
+    def apply(self, h, u, dt, diss):
+        g, i32, R = self.dg, np.int32, self.dg.dtype.type
+        n = self.nt * self.nbin
+        self.kf(((n + 63) // 64,), (64,), (i32(self.nbin), i32(self.nt), i32(g.E), self.off, self.idx, self.wx, self.wy, self.ixx, self.ixy,
+                                            self.iyy, u, self.UV))
+        self.k(*grid_dims(g.E), (i32(g.N), i32(g.E), i32(self.nt), i32(self.nbin), h, g.eI, g.eJ, R(self.tau), R(dt), u, self.bi, self.ex,
+                                 self.ey, self.UV, diss))

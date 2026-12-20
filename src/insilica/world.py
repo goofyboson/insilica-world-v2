@@ -306,14 +306,19 @@ class World:
         self.topd = None
         ttau = P.get('top_tau', spec.get('top_tau', 0.0))
         if self.air and ttau > 0 and self.L > 2:
-            self.topd = (self.dg.kernel('top_edge', 'drag.cu'), float(ttau) * 86400.0, int(P.get('top_k', spec.get('top_k', 1))))
+            if int(P.get('top_mode', spec.get('top_mode', 0))) == 1:   # (#511) the lid on the eddies only (off: on the whole wind)
+                from .orodrag import EddyLid
+                self.topd = (None, EddyLid(self.dg, self.grid, float(ttau) * 86400.0, int(P.get('top_k', spec.get('top_k', 1)))), 0)
+            else:
+                self.topd = (self.dg.kernel('top_edge', 'drag.cu'), float(ttau) * 86400.0, int(P.get('top_k', spec.get('top_k', 1))))
             if self.diss is None:
                 self.diss = cp.zeros(self.grid.E)
         # (V2-7, #247) the flux-consistent wind: wind_cap (0/1; 0 = off) keeps of an edge wind out of a cell whose outflow the floor's limiter
         # cut to the share s only s of itself, the speed of the air it moved (drag.cu wind_cap)
         self.wind_cap = None
         if self.air and self.dynamics and P.get('wind_cap', spec.get('wind_cap', 0)):
-            self.wind_cap = self.dg.kernel('wind_cap', 'drag.cu')
+            # (#510) wind_cap 2: the momentum the cap takes goes to the nearest layer at the edge holding real air (compiled only then)
+            self.wind_cap = self.dg.kernel('wind_cap', 'drag.cu', ('-DWCAPM',) if int(P.get('wind_cap', spec.get('wind_cap', 0))) == 2 else ())
             if self.diss is None:
                 self.diss = cp.zeros(self.grid.E)
         if self.air:
@@ -430,7 +435,10 @@ class World:
                 self.brake.apply(self.h, self.u, self.dt, self.diss)
             if self.topd is not None:
                 kt, tt, nt = self.topd
-                kt(*grid_dims(g.E), (i32(g.N), i32(g.E), i32(nt), self.h, g.eI, g.eJ, R(tt), R(self.dt), self.u, self.diss))
+                if kt is None:
+                    tt.apply(self.h, self.u, self.dt, self.diss)
+                else:
+                    kt(*grid_dims(g.E), (i32(g.N), i32(g.E), i32(nt), self.h, g.eI, g.eJ, R(tt), R(self.dt), self.u, self.diss))
             if self.wind_cap is not None:
                 self.wind_cap(*grid_dims(g.E), (i32(g.N), i32(g.E), i32(self.L), self.h, g.eI, g.eJ, self.core.F, self.core.scale, self.u, self.diss))
             if rec and self.sea is not None:

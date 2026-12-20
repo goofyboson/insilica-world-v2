@@ -1694,3 +1694,21 @@ PRESETS['earth10hzvsg'] = dict(PRESETS['earth10hzvsf'], air=dict(PRESETS['earth1
 # rain's gusts in the surface exchange (#506). Its Earth test: EARTH, RAIN, SST, OBSERVED SEA pass; WINDS fails on the southern westerlies and
 # jet, as #488's does since #502 counts the jet's position
 PRESETS['earth10hzj'] = PRESETS['earth10hzvsg']
+
+# (#510, trials) the many-class fault (#509): Held & Suarez's forcing on the tests' Earth's layers loses its eddy-driven jet where the cold
+# classes (305-265 K) meet the 22% zone's top, and keeps it with them merged or the zone shallow. earth10hzvm: the tests' Earth with the
+# classes under 310 K merged into one (18 layers); earth10hzvc: two cold classes 15-20 K wide (310 / 295 / 275 K, 20 layers); earth10hzvz:
+# the zone's top at 15% of the column
+TM_TROP = (500.0, 380.0, 350.0, 330.0, 322.0, 315.0, 310.0)
+TC_TROP = (500.0, 380.0, 350.0, 330.0, 322.0, 315.0, 310.0, 295.0, 275.0)
+PRESETS['earth10hzvm'] = _strat_trop(PRESETS['earth10hzvsg'], trop=TM_TROP)
+PRESETS['earth10hzvc'] = _strat_trop(PRESETS['earth10hzvsg'], trop=TC_TROP)
+PRESETS['earth10hzvz'] = dict(PRESETS['earth10hzvsg'], air=dict(PRESETS['earth10hzvsg']['air'],
+                              hybrid=dict(PRESETS['earth10hzvsg']['air']['hybrid'], top=0.15)))
+# (#510, trials) the flux-consistent wind (#247) destroys the momentum it takes, a sink where the cold classes meet the zone's top; Held & Suarez
+# on the tests' Earth's layers keeps its jet with the cap off or momentum-conserving. earth10hzvw: the cap's momentum to the nearest layer
+# with air (wind_cap 2); earth10hzvw0: no cap
+PRESETS['earth10hzvw'] = dict(PRESETS['earth10hzvsg'], wind_cap=2)
+PRESETS['earth10hzvw0'] = dict(PRESETS['earth10hzvsg'], wind_cap=0)
+# (#511, trial) and the lid on the eddies only (top_mode 1): Shepherd, Semeniuk & Koshyk's (1996) sponge, the zonal-mean flow free of it
+PRESETS['earth10hzvwe'] = dict(PRESETS['earth10hzvw'], top_mode=1)

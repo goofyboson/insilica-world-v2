@@ -400,11 +400,46 @@ extern "C" __global__ void top_edge(int N, int E, int ntop, const real* h, const
   diss[e] += d;
 }
 
+// (#511) The lid on the eddies only (top_mode 1): the top ntop layers' edge winds relax over tau toward tgt, the zonally symmetric wind
+// fitted to them by latitude (orodrag.EddyLid), so the waves reaching the lid are absorbed while the zonal-mean flow keeps its momentum:
+// a drag on the zonal-mean flow at the lid acts on the whole column below by downward control (Shepherd, Semeniuk & Koshyk 1996) and
+// held the southern eddy-driven jet equatorward. The kinetic energy removed goes to diss.
+// eddy_fit: one thread per (layer, band): the band's zonally symmetric U, V from its edges (off, idx: the bands' edge lists) by the
+// precomputed inverse of the least-squares normal matrix (ixx, ixy, iyy); into UV[(k nbin + b) 2 + 0/1]
+extern "C" __global__ void eddy_fit(int nbin, int ntop, int E, const int* off, const int* idx, const real* wx, const real* wy,
+                                    const real* ixx, const real* ixy, const real* iyy, const real* u, real* UV) {
+  const int t = blockIdx.x * blockDim.x + threadIdx.x;
+  if (t >= nbin * ntop) return;
+  const int k = t / nbin, b = t % nbin;
+  real rx = 0, ry = 0;
+  for (int j = off[b]; j < off[b + 1]; j++) { const int e = idx[j]; const real a = u[(size_t)k * E + e]; rx += wx[e] * a; ry += wy[e] * a; }
+  UV[2 * t] = ixx[b] * rx + ixy[b] * ry;
+  UV[2 * t + 1] = ixy[b] * rx + iyy[b] * ry;
+}
+
+extern "C" __global__ void top_eddy(int N, int E, int ntop, int nbin, const real* h, const int* eI, const int* eJ, real tau, real dt, real* u,
+                                    const int* bin, const real* ex, const real* ey, const real* UV, real* diss) {
+  LOOP1(e, E)
+  const real f = exp(-dt / tau);
+  real d = 0;
+  for (int k = 0; k < ntop; k++) {
+    real* pa = u + (size_t)k * E + e;
+    const size_t o = 2 * ((size_t)k * nbin + bin[e]);
+    const real t = UV[o] * ex[e] + UV[o + 1] * ey[e], a0 = *pa, a1 = t + (a0 - t) * f;
+    *pa = a1;
+    d += (real)0.5 * (real)0.5 * (h[(size_t)k * N + eI[e]] + h[(size_t)k * N + eJ[e]]) * (a0 * a0 - a1 * a1);
+  }
+  diss[e] += d;
+}
+
 // The flux-consistent wind (V2-7, #247): the floor's limiter (lay_scale) lets a cell send out only the share s of its layer's outflow
 // that it holds above the floor, but the dynamics' edge wind keeps its full speed, a wind that moved no air (earth8's Yakutian break:
 // nothing answers it, and the kinetic energy and Coriolis terms drive it without bound). After the step, an edge wind blowing the way
 // its layer's flux went, out of a cell whose outflow was cut to s < 1, keeps s of itself: the speed the air it moved had. F and scale
 // are the step's last stage's (Layers.F, Layers.scale); the kinetic energy removed goes to diss (J/m² per edge) for vmix_heat.
+#ifndef WCAPM_MU
+#define WCAPM_MU 200.0
+#endif
 extern "C" __global__ void wind_cap(int N, int E, int L, const real* h, const int* eI, const int* eJ, const real* F, const real* scale,
                                     real* u, real* diss) {
   LOOP1(e, E)
@@ -420,6 +455,31 @@ extern "C" __global__ void wind_cap(int N, int E, int L, const real* h, const in
     const real a1 = s * a0;
     *pa = a1;
     d += (real)0.5 * (real)0.5 * (h[(size_t)k * N + ci] + h[(size_t)k * N + cj]) * (a0 * a0 - a1 * a1);
+#ifdef WCAPM
+    // (#510) the momentum the cap takes is not destroyed: it goes to the nearest layer at this edge holding real air (edge mass at least
+    // WCAPM_MU kg/m^2, searched below and above alternately), its kinetic energy change booked with the rest. Destroyed, it drained the
+    // lower troposphere wherever the cold classes meet the zone's top: there the floor's limiter acts on most steps, and the thin layers'
+    // winds the cap cut were refilled from their neighbours (thin_wind) each step, a steady sink of the westerlies' momentum
+    {
+      const real mk = (real)0.5 * (h[(size_t)k * N + ci] + h[(size_t)k * N + cj]);
+      const real dp = mk * (a0 - a1);
+      for (int r = 1; r < L; r++) {
+        int j = -1;
+        for (int sgn = 0; sgn < 2 && j < 0; sgn++) {
+          const int jj = sgn == 0 ? k + r : k - r;
+          if (jj < 0 || jj >= L) continue;
+          if ((real)0.5 * (h[(size_t)jj * N + ci] + h[(size_t)jj * N + cj]) >= (real)WCAPM_MU) j = jj;
+        }
+        if (j < 0) continue;
+        const real mj = (real)0.5 * (h[(size_t)j * N + ci] + h[(size_t)j * N + cj]);
+        real* pj = u + (size_t)j * E + e;
+        const real b0 = *pj, b1 = b0 + dp / mj;
+        *pj = b1;
+        d += (real)0.5 * mj * (b0 * b0 - b1 * b1);
+        break;
+      }
+    }
+#endif
   }
   diss[e] += d;
 }

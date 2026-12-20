@@ -1723,3 +1723,11 @@ PRESETS['earth10hzvwt'] = _strat_trop(PRESETS['earth10hzvw'], strat=HT_STRAT, tr
 _KV = PRESETS['earth10hzvwe']
 PRESETS['earth10hzvwk1'] = dict(_KV, air=dict(_KV['air'], physics=dict(_KV['air']['physics'], gw_kel=1.0e-3)))
 PRESETS['earth10hzvwk05'] = dict(_KV, air=dict(_KV['air'], physics=dict(_KV['air']['physics'], gw_kel=0.5e-3)))
+# (#513, trials) #512's momentum fixes (vwk05) with the IFS's deep criterion (#362, #465: a plume deep only when its cloud is 200 hPa deep):
+# the tests' Earth runs its deep plume in every sea column at every step (#491: 0.018 kg/m2/s at 10S-10N, 0.022 in the trade seas), drying the
+# subcloud air (warm pool's bottom layer 14.9 g/kg against NCEP's 18.7 at 1000 hPa, December-February over a seasonal observed sea); and with
+# Lock's cloud-top mixing weighted by its cover (#495, #500)
+_KD = PRESETS['earth10hzvwk05']
+PRESETS['earth10hzvwkd'] = dict(_KD, air=dict(_KD['air'], physics=dict(_KD['air']['physics'], deep_dp=20000.0)))
+PRESETS['earth10hzvwkdl'] = dict(PRESETS['earth10hzvwkd'], air=dict(PRESETS['earth10hzvwkd']['air'],
+                                 hybrid=dict(PRESETS['earth10hzvwkd']['air']['hybrid'], sc=1.0, sc_cloud=2, ent=0.23)))

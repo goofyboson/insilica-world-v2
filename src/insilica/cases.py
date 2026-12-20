@@ -1712,3 +1712,14 @@ PRESETS['earth10hzvw'] = dict(PRESETS['earth10hzvsg'], wind_cap=2)
 PRESETS['earth10hzvw0'] = dict(PRESETS['earth10hzvsg'], wind_cap=0)
 # (#511, trial) and the lid on the eddies only (top_mode 1): Shepherd, Semeniuk & Koshyk's (1996) sponge, the zonal-mean flow free of it
 PRESETS['earth10hzvwe'] = dict(PRESETS['earth10hzvw'], top_mode=1)
+# (#512, trials) the stratosphere raised: two classes over 850 K (1150, 1600 K; ~6 and ~3 hPa), the 5-day lid on the layer over 1600 K only, so its
+# drag sits above the polar vortex (100 hPa at 60 S: 15-18 m/s against NCEP's 25, #511); with the momentum-conserving cap (vwt) and without (vst)
+HT_STRAT = (1600.0, 1150.0, 850.0, 650.0, 520.0, 440.0, 380.0)
+HT_TROP = (500.0, 380.0, 350.0, 330.0, 322.0, 315.0, 310.0, 305.0, 295.0, 285.0, 275.0, 265.0)
+PRESETS['earth10hzvst'] = _strat_trop(PRESETS['earth10hzvsg'], strat=HT_STRAT, trop=HT_TROP)
+PRESETS['earth10hzvwt'] = _strat_trop(PRESETS['earth10hzvw'], strat=HT_STRAT, trop=HT_TROP)
+# (#512, trials) with the lid off the zonal-mean flow (top_mode 1), #233's Kelvin-wave flux (2 mPa, chosen under #480's whole-wind drag) overshoots
+# the equatorial stratosphere (+8.9 against -4.9 m/s); the flux re-fitted at 1.0 and 0.5 mPa
+_KV = PRESETS['earth10hzvwe']
+PRESETS['earth10hzvwk1'] = dict(_KV, air=dict(_KV['air'], physics=dict(_KV['air']['physics'], gw_kel=1.0e-3)))
+PRESETS['earth10hzvwk05'] = dict(_KV, air=dict(_KV['air'], physics=dict(_KV['air']['physics'], gw_kel=0.5e-3)))

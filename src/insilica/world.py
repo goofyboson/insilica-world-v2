@@ -185,6 +185,7 @@ class World:
                 self.hyb.sc_cloud = int(hyb.get('sc_cloud', 0))   # (#355) sc driven by the cloud top's in-cloud cooling
                 self.hyb.inv = float(hyb.get('inv', 0.0))         # (#405) entrainment through the reconstructed inversion
                 self.hyb.lcl = float(hyb.get('lcl', 0.0))         # (#391) a cumulus-topped layer's eddies stop at its cloud base
+                self.hyb.lockcu = int(hyb.get('lockcu', 0))       # (#514) Lock's entrainment off under cumulus (with lcl)
                 self.hyb.rinv = int(hyb.get('rinv', 0))           # (#409) the remap's slabs from the reconstructed inversion
                 self.hyb.cg = float(hyb.get('cg', 0.0))           # (#414) the zone's non-local transport (Holtslag & Boville 1993)
                 self.hyb.plm = int(hyb.get('plm', 1))             # (#473) the remap's slabs on limited linear profiles (1, #351) or upwind (0)

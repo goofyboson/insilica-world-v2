@@ -1739,3 +1739,7 @@ PRESETS['earth10hzvwkdl1'] = dict(PRESETS['earth10hzvwkdl'], air=dict(PRESETS['e
 _W25 = PRESETS['earth10hzwdo']
 PRESETS['earth10hzvwkd25'] = dict(_W25, wind_cap=2, top_mode=1, air=dict(_W25['air'], physics=dict(_W25['air']['physics'], gw_kel=0.5e-3, floor_th=1.0,
                                   air_defs=list(_W25['air']['physics']['air_defs']) + ['-DLWSLIV=300', '-DGUSTR'])))
+# (#514, trials) Lock's mixing by regime: under cumulus the surface-driven eddies stop at cloud base (#391's lcl, 200 m) and no entrainment closes
+# the subcloud layer there (LOCKCU, Lock et al. 2000's cumulus-capped types); the decks and clear layers keep Lock's mixing
+for _nm, _b in (('earth10hzvwkdc', 'earth10hzvwkdl'), ('earth10hzvwkdc1', 'earth10hzvwkdl1')):
+    PRESETS[_nm] = dict(PRESETS[_b], air=dict(PRESETS[_b]['air'], hybrid=dict(PRESETS[_b]['air']['hybrid'], lcl=200.0, lockcu=1)))

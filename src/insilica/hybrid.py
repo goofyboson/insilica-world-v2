@@ -24,6 +24,7 @@ class Hybrid:
         self.plm = 1                                  # (#351) the slabs on the donors' limited linear profiles (0: upwind)
         self.inv = 0.0                                # (#405) entrainment through an inversion reconstructed inside its layer: Lock's A (0: off)
         self.cg = 0.0                                 # (#414) Holtslag & Boville's non-local transport in the zone's mixing (0: off)
+        self.lockcu = 0                               # (#514) no Lock entrainment at a cumulus-topped layer's cloud base (needs lcl > 0)
         self.lcl = 0.0                                # (#391) a cumulus-topped layer's eddies stop at cloud base: the depth above it that counts as cumulus-topped (m; 0: off)
         self.relax = 1.0                              # (the share of the way back to the shares each step; 1: all)
         self.multi = 0                                # (#474) slabs past their donor taken from the layers beyond (Courant > 1)
@@ -38,7 +39,7 @@ class Hybrid:
             self.cx = cp.zeros((self.L, g.N))
             self.hbl = cp.zeros(g.N)
             self.dissm = cp.zeros(g.E)
-            self.km = g.kernel('hyb_mix', 'hybrid.cu', ('-DSC_AREA',) if self.sc_cloud == 2 else ())   # (#500: compiled only when on)
+            self.km = g.kernel('hyb_mix', 'hybrid.cu', (('-DSC_AREA',) if self.sc_cloud == 2 else ()) + (('-DLOCKCU',) if self.lockcu else ()))   # (#500, #514: compiled only when on)
             self.kmu = g.kernel('hyb_mix_u', 'hybrid.cu')
         self.km(*grid_dims(g.N), (i32(g.N), i32(self.L), i32(self.n), R(self.grav), R(self.cp), R(self.kappa), R(P0), R(w.gas['rd']), R(w.dt),
                                   R(self.kmin), w.h, w.theta, w.q if w.moist else NULL, w.cw if (w.moist and w.cw is not None) else NULL, w.Ts,

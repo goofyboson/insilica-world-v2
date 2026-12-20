@@ -238,6 +238,7 @@ extern "C" __global__ void hyb_mix(int N, int L, int n, real grav, real cp, real
   // al. 2011). Over BOMEX's near-neutral cloud layer the bulk Richardson number reached 0.25 only near the inversion, and the eddies moved
   // 4-5 g/kg/day of the subcloud air's vapor into the 0.7-1.5 km layers, which the LES's clouds do (Siebesma et al. 2003). A layer reaching
   // under lcl (m) above its condensation level is taken as a stratocumulus-topped one, mixed to its top as before
+  bool cu = false;                                   // (#514) cumulus-topped: the eddies stopped at cloud base
   if (lcl > 0 && q) {
     real pc = pe[L], zc = 0;
     for (int s_ = 1; s_ <= 400; s_++) {
@@ -246,7 +247,7 @@ extern "C" __global__ void hyb_mix(int N, int L, int n, real grav, real cp, real
       if (qb >= qs_ || p_ < pe[k0]) { pc = p_; break; }
     }
     zc = rd * th[bot] * pow((real)0.5 * (pc + pe[L]) / p0, kappa) / grav * log(pe[L] / pc);
-    if (hb > zc + lcl) hb = fmax(zc, z[bot]);
+    if (hb > zc + lcl) { hb = fmax(zc, z[bot]); cu = true; }
   }
   const real ws = B > 0 ? cbrt(B * hb) : (real)0;
   if (hbl) hbl[i] = hb;
@@ -296,6 +297,13 @@ extern "C" __global__ void hyb_mix(int N, int L, int n, real grav, real cp, real
   // (#354, ent) entrainment at the boundary layer's top (Lock et al. 2000): w_e = A (w_m^3 + V_sc^3) / (z_i g dtheta_v / theta_v), A 0.23, the
   // inversion's jump dtheta_v between the top layer and the one above (at least 0.5 K); as an exchange across that interface, rho w_e;
   // the surface-driven K vanishes at the top, so the layer deepened only by the profile's own spread and stayed under its condensation level
+#ifdef LOCKCU
+  // (#514, compiled only when on) Lock et al. (2000)'s cumulus-capped types (their III, V, VI): the surface-driven eddies fill the subcloud
+  // layer (lcl), and no entrainment closes it at cloud base, where the cumulus mass flux carries the cloud layer (the plumes, #353); taken at
+  // the layer at cloud base with the jump's 0.5 K floor, Lock's w_e = A w_m^3 / (z_i g dtheta_v / theta_v) entrained the free air into the hot
+  // land's boundary layer as into a deck's: northern Australia's December-February rain 1.0-1.4 mm/day with it, 5.0 without (GPCP 5.3)
+  if (cu) (void)0; else
+#endif
   if (ent > 0 && kt - 1 >= k0 - 1 && kt >= 1) {
     const real qa = q ? q[(size_t)(kt - 1) * N + i] : (real)0, qt_ = q ? q[(size_t)kt * N + i] : (real)0;
     const real dtv = fmax((real)0.5, th[kt - 1] * (1 + (real)0.61 * qa) - th[kt] * (1 + (real)0.61 * qt_));

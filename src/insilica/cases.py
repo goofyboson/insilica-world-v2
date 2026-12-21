@@ -1754,3 +1754,4 @@ for _nm, _b in (('earth10hzvsgp', 'earth10hzvsg'), ('earth10hzvwkp', 'earth10hzv
     PRESETS[_nm] = dict(PRESETS[_b], ocean=dict(PRESETS[_b]['ocean'], barriers=(_PANAMA,)))
 # (#517, trial) #513's deep criterion with the shallow plumes it rejects kept as shallow cumulus (ent_sh 2: twice the deep entrainment, the IFS's)
 PRESETS['earth10hzvwkds'] = dict(PRESETS['earth10hzvwkd'], air=dict(PRESETS['earth10hzvwkd']['air'], physics=dict(PRESETS['earth10hzvwkd']['air']['physics'], ent_sh=2.0)))
+PRESETS['earth10hzvwkdls'] = dict(PRESETS['earth10hzvwkdl1'], air=dict(PRESETS['earth10hzvwkdl1']['air'], physics=dict(PRESETS['earth10hzvwkdl1']['air']['physics'], ent_sh=2.0)))

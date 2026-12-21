@@ -1761,3 +1761,13 @@ for _nm, _b in (('earth10hzvwkdlf', 'earth10hzvwkdl1'), ('earth10hzvwkdlsf', 'ea
     PRESETS[_nm] = dict(PRESETS[_b], ocean=dict(PRESETS[_b]['ocean'], fine_n=5))
 # (#519, trial) #517's package with Lock's cloud-top mixing weighted by the cloud's cover (#500, sc_cloud 2): the tropical sea's 2 m air 0.732 -> 0.750
 PRESETS['earth10hzvwkdls2'] = dict(PRESETS['earth10hzvwkdls'], air=dict(PRESETS['earth10hzvwkdls']['air'], hybrid=dict(PRESETS['earth10hzvwkdls']['air']['hybrid'], sc_cloud=2)))
+# (#519, trial) RIDGE's world (ridge_m) on earth10hzvwkdls2's physics
+_D2 = PRESETS['earth10hzvwkdls2']
+PRESETS['ridge_dls2'] = dict(_D2, build=lambda g: aquam_build(g, ridge_height), land=lambda g: ridge_height(g) > 0, ocean=None, ocean_init=None,
+                             tides=False, rough=None, sso=None, cover=None, nbot=None, shelf=0.0,
+                             air=dict(_D2['air'], physics=dict(_D2['air']['physics'], oro=0.0, cover=0.0)))
+# (diagnostic) earth10hzvwkdls2 without the ocean currents' own density (eos_currents 0; #515: the Southern Ocean's excess heat transport)
+PRESETS['earth10hzvwkdls2e'] = dict(PRESETS['earth10hzvwkdls2'], ocean=dict(PRESETS['earth10hzvwkdls2']['ocean'], eos_currents=0.0))
+# (#519, trials) and the shallow cumulus raining none of their condensate (cu_norain at the deep criterion's 200 hPa, #369): trade cumulus drizzle
+for _nm, _b in (('earth10hzvwkdls2n', 'earth10hzvwkdls2'), ('ridge_dls2n', 'ridge_dls2')):
+    PRESETS[_nm] = dict(PRESETS[_b], air=dict(PRESETS[_b]['air'], physics=dict(PRESETS[_b]['air']['physics'], cu_norain=20000.0)))

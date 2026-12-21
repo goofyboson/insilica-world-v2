@@ -2392,7 +2392,10 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
           if (T_ < 160 || q0d >= (real)qsat_a((fast)T_, (fast)pc_, P.ice_air)) break;
           pc_ -= 500;
         }
-        if (pc_ - ptd_ < P.deep_dp) A = 0;
+        // (#517) with ent_sh (#371) the shallower plume is not dropped but goes on as a shallow cumulus, with the shallow entrainment its
+        // first ascent took (the IFS's shallow scheme for the updrafts its deep test rejects; Bechtold et al. 2008, 2014): without it
+        // the hybrid zone had no shallow convection at all, and the mid-latitudes' cloud had been the deep plume's detrained water
+        if (pc_ - ptd_ < P.deep_dp && !(P.ent_sh > 0)) A = 0;
       }
       int kr = bot;
       if (P.hyb_n > 0) {

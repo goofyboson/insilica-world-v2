@@ -2327,6 +2327,7 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
       // the air it rises through sinks to make room, warming each level by the theta it had below: over the ascent, A falls by
       // m (theta at detrainment - theta*) per mass m moved, so that mass removes the buoyancy; it relaxes over tau_conv
       real A, G = 1, FZ = 0; int kd;
+      bool shal_ = false;                        // (#519) a shallow cumulus: the plume the deep criterion rejects, kept by ent_sh (#517)
       // (#377) with sort_b, ent_sh is the deep plume's own rate in the hybrid zone's layers from its first ascent (its sorted mass falls with its
       // buoyancy; at the IFS deep rate it stayed ~1.3 K buoyant through BOMEX's cloud layer, shedding at cloud base and the inversion only)
       // (from its cloud base on: below it, through a dry desert column's subcloud zone at 42.8 N, the plume's mass grew 10^4-fold)
@@ -2396,6 +2397,7 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
         // first ascent took (the IFS's shallow scheme for the updrafts its deep test rejects; Bechtold et al. 2008, 2014): without it
         // the hybrid zone had no shallow convection at all, and the mid-latitudes' cloud had been the deep plume's detrained water
         if (pc_ - ptd_ < P.deep_dp && !(P.ent_sh > 0)) A = 0;
+        shal_ = pc_ - ptd_ < P.deep_dp && P.ent_sh > 0;
       }
       int kr = bot;
       if (P.hyb_n > 0) {
@@ -2686,6 +2688,12 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
           // bottom layer, evaporating more as it warms on the way down: a share `downdraft` of the plume's base mass (Tiedtke 1989's 0.3),
           // as much as the rain allows
           SNAPS(6, 7)
+#ifdef SHNODD
+          // (#519, compiled only when on) shallow cumulus make no downdraft: the IFS computes downdrafts for its deep and mid-level
+          // convection only (Tiedtke 1989; Bechtold et al. 2008). With #517's shallow plumes given the deep plume's (0.3 of the base mass,
+          // from the cloud layer above cloud base) the trade seas' subcloud air was ~2 K too cold and ~3.5 g/kg too dry against NCEP's
+          if (shal_) (void)0; else
+#endif
           if (P.downdraft > 0 && bot >= 2 && Rc - Sc > 0) {      // (it evaporates rain, not snow)
             int s_ = bot - 1 - P.ntr;                   // (cb_dp, #308: from the cumulus layer, sinking through the cloud-base layer)
             if (P.cu_dth > 0 && bot >= 3 + P.ntr) {

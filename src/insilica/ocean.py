@@ -34,7 +34,7 @@ OCEAN = dict(depth=4000.0, h_mixed=100.0, h_thermo=600.0, T_thermo=293.15, T_dee
              interface_stress=5.0e-4, thin=2.0, walls=(), sw_R=0.58, sw_z1=0.35, sw_z2=23.0, land_drag=1.0, bed=None, bed_min=50.0, shelf=50.0, h_layers=None,
              kappa_d=0.0, dwf=0.0, kappa_h=0.0, fw_local=0.0, eos_currents=0.0, interface_cd=0.0, ri_b=0.0, T_classes=None, classes_top=1.0, reach=0.0, h_ent=0.0, shelf_bed=0.0,
              ice_drift=0.0, ice_turn=25.0, ice_hmax=4.0, sw_up=0.0, det_class=0.0, S_classes=None, ek_depth=0.0,
-             zfix=None, kv=0.0, hml0=50.0, hml_min=10.0, regrid_mix=0.0, iso_T=None, iso_S=None, iso_top=1.0, fw_floor=10.0, kappa_gm=0.0, barriers=())   # (V2-7c, #441) the hybrid ocean: the top layers' fixed thicknesses (m; None: off), the interior's
+             zfix=None, kv=0.0, hml0=50.0, hml_min=10.0, regrid_mix=0.0, iso_T=None, iso_S=None, iso_top=1.0, fw_floor=10.0, kappa_gm=0.0, barriers=(), fine_n=0)   # (V2-7c, #441) the hybrid ocean: the top layers' fixed thicknesses (m; None: off), the interior's
              # vertical diffusivity (m^2/s), the mixed layer's starting depth and its least (m)   # crossing the interior interfaces (V2-6d, #163: mixing m2/s, deep-water formation), mixing along the layers (#164, m2/s), fresh water with its volume (#165); sea-ice drift (V2-6e, #185: the wind's share, its turn in degrees, the thickness that stops convergence in m); all off
 
 
@@ -215,6 +215,7 @@ class Ocean:
             self._T0s, self._S0s, self._ws, self._Tss = z(N), z(N), z(L - 1, N), z(L, N)
         self._du, self.shear = (z(E), z(N)) if c["ri_b"] > 0 else (None, None)   # (#168) the velocity jump at the mixed layer's base
         self.conv = None                                        # the currents' heat convergence, when tracked
+        self.fine = None                                        # (#518) the ocean on a finer grid under this one (fineocean.FineOcean; World sets it)
         self.k['cell_speed'] = dg.kernel('cell_speed', 'air.cu')
         self.update_cap()
 
@@ -222,6 +223,9 @@ class Ocean:
         """From now on, sum the currents' heat convergence per cell in self.conv (J/m², relative to 0 °C; decision #80):
         the ocean's heat transport is its integral over latitude. In a world, use World.track_ocean_heat_transport, which
         also recaptures the step's graph."""
+        if self.fine is not None:                               # (#518) the fine ocean's
+            self.fine.o.track_heat_transport()
+            return
         self.conv = cp.zeros(self.dg.N)
 
     def _heat(self, sign):
@@ -245,13 +249,22 @@ class Ocean:
         if self.K:
             self.k['ocn_hcap'](*grid_dims(g.N), (np.int32(g.N), np.int32(self.L), self.h, self.hml, g.dtype.type(self.cfg['rho'] * self.cfg['cw']),
                                                  self.cap, self._land(), g.dtype.type(self.c_land)))
+            if self.fine is not None:                           # (#518) the sea's surface and capacity from the fine ocean's
+                self.fine.o.update_cap()
+                self.fine.sync()
             return
         self.k['ocn_cap'](*grid_dims(g.N), (np.int32(g.N), self.h, g.dtype.type(self.cfg['rho'] * self.cfg['cw']), self.cap, self._land(),
                                             g.dtype.type(self.c_land)))
+        if self.fine is not None:                               # (#518) the sea's surface and capacity from the fine ocean's
+            self.fine.o.update_cap()
+            self.fine.sync()
 
     def couple(self, air_h, air_u, c, dt, cd=None):
         """The wind stress over one air step (exactly, momentum conserved); the kinetic energy it removed is left in
         self.diss (J/m² per edge) for the air to take as heat."""
+        if self.fine is not None:                               # (#518) the impulse to the fine ocean
+            self.fine.couple(air_h, air_u, c, dt, cd)
+            return
         g, i32, R = self.dg, np.int32, self.dg.dtype.type
         self.mark()
         self.k['couple_stress'](*grid_dims(g.E), (i32(g.N), i32(g.E), i32(air_h.shape[0]), air_h, air_u, self.h, self.u,
@@ -275,6 +288,9 @@ class Ocean:
 
     def mark_T(self):
         """(#441) Remember layer 0's temperature before the air's surface physics (the hybrid's block takes its change)."""
+        if self.fine is not None:                               # (#518)
+            self.fine.mark_T()
+            return
         if self.K:
             cp.copyto(self.T0m, self.T[0])
 
@@ -294,6 +310,9 @@ class Ocean:
     def accumulate(self, dt, evap=None, rain=None, ice=None, mouth=None):
         """Pass the air step's sunlight below the mixed layer's base to the layers below, add the fluxes the mixed layer
         keeps to the mixing's sums, and freshen or salt it with rain, evaporation and the sea ice's change (kg/m²/s, kg/m²)."""
+        if self.fine is not None:                               # (#518) the heat and fresh water to the fine ocean
+            self.fine.accumulate(dt, evap, rain, ice, mouth)
+            return
         g, c, R = self.dg, self.cfg, self.dg.dtype.type
         if evap is not None:
             self.k['ocn_fresh'](*grid_dims(g.N), (np.int32(g.N), self.h, self.S, evap, rain, ice, self.ice_prev, R(c['S_ref']),
@@ -311,6 +330,11 @@ class Ocean:
     def step(self, mix=True):
         """One ocean step: the layers move and T is carried; with mix, the mixed layer then overturns / entrains /
         shoals on the forcing summed since the last mixing (mix_dt)."""
+        if self.fine is not None:                               # (#518) the fine ocean steps; this one only carries the air's surface
+            self.fine.step(mix)
+            if mix:
+                self.tau_acc.fill(0)
+            return
         g, c, i32, R = self.dg, self.cfg, np.int32, self.dg.dtype.type
         self.k['ocn_overturn'](*grid_dims(g.N), (i32(g.N), i32(self.L), self.h, self.T, self.S) + self.eos() + (self._land(),))
         if self.conv is not None:
@@ -437,13 +461,16 @@ class Ocean:
         rc = self.cfg['rho'] * self.cfg['cw']
         if self.land is None:
             return float(cp.sum(A * cp.sum(self.h * (self.T - 273.15), axis=0))) * rc
+        sea_h = rc * cp.sum(self.h * (self.T - 273.15), axis=0) if self.fine is None else 0.0   # (#518: the fine ocean's sea below)
         ground = self.cap * (self.T[0] - 273.15) + (self.c_deep * (self.T[1] - 273.15) if self.c_deep > 0 else 0.0)
         if self.soil is not None:                               # (#218) the land column's layers
             ground = ground + self.soil['c'] * cp.sum(self.soil_dz[:, None] * (self.Tg - 273.15), axis=0)
-        return float(cp.sum(A * ((1 - self.land) * rc * cp.sum(self.h * (self.T - 273.15), axis=0) + self.land * ground)))
+        return float(cp.sum(A * ((1 - self.land) * sea_h + self.land * ground))) + (self.fine.heat() if self.fine is not None else 0.0)
 
     def salt(self):
         """The ocean's salt (kg): ρ_w Σ A h S / 1000."""
+        if self.fine is not None:
+            return self.fine.salt()
         A = cp.asarray(self.dg.host.areaCell)
         if self.land is not None:
             A = A * (1 - self.land)

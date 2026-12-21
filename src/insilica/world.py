@@ -248,8 +248,18 @@ class World:
             if self.sea.soil is not None:                    # (#218) the land column's temperatures
                 self.oTg = self.sea.Tg
                 self.STATE = self.STATE + ('oTg',)
+            if self.sea.cfg.get('fine_n'):                   # (#518) the ocean on a finer grid under this one
+                from .fineocean import FineOcean
+                fo = self.sea.fine = FineOcean(self, self.sea, int(self.sea.cfg['fine_n']))
+                self.foh, self.fou, self.foT, self.foM, self.foS = fo.o.h, fo.o.u, fo.o.T, fo.o.M, fo.o.S
+                self.STATE = self.STATE + ('foh', 'fou', 'foT', 'foM', 'foS')
             if spec.get('ocean_init') is not None and extra.get('ocean') is None:   # (#441) the layers' water from observations
                 spec['ocean_init'](self)
+                if self.sea.fine is not None:                # (#518) the fine ocean's too
+                    from types import SimpleNamespace
+                    fo = self.sea.fine
+                    spec['ocean_init'](SimpleNamespace(sea=fo.o, grid=fo.g5, land=fo.o.land))
+                    fo.o.update_cap()
             self._sync_sea()
         # a planet's ground without an ocean (V2-7, #238; Mars): its albedo map, and a column under the skin from its thermal inertia
         self.ground = None
@@ -270,9 +280,11 @@ class World:
             if self.sea is None or not self.air:
                 raise ValueError('tides need the coupled ocean under air')
             from .tides import Tides
-            self.tides = Tides(self.dg, self.sea, self.physics.p, self.planet['radius'], tides,
-                               rough=spec['rough'](self.grid) if spec.get('rough') is not None else None,
-                               nbot=spec['nbot'](self.grid) if spec.get('nbot') is not None else None)
+            fo = self.sea.fine                                # (#518) on the fine ocean, where there is one
+            tg, tdg, tsea = (self.grid, self.dg, self.sea) if fo is None else (fo.g5, fo.dg5, fo.o)
+            self.tides = Tides(tdg, tsea, self.physics.p, self.planet['radius'], tides,
+                               rough=spec['rough'](tg) if spec.get('rough') is not None else None,
+                               nbot=spec['nbot'](tg) if spec.get('nbot') is not None else None)
         # (V2-7, #241) the air's stress on the ground of a world without an ocean, the drags' kinetic energy returned as its heat (diss,
         # as the ocean's): the surface layer's rho C_D U where the world has one, else the bulk form's (bulk_c)
         self.ground_drag = (self.air and self.sea is None and self.physics.forcing == 'radiation'
@@ -754,6 +766,13 @@ class World:
             if isinstance(v, cp.ndarray): out[f'c_sea_{nm}'] = v
         v = getattr(getattr(self, 'routing', None), 'ice_prev', None)
         if isinstance(v, cp.ndarray): out['c_routing_ice_prev'] = v
+        fo = getattr(self.sea, 'fine', None) if self.sea is not None else None
+        if fo is not None:                                      # (#518) the fine ocean's
+            for nm in ('fw_acc', 'q_acc', 'sun_acc', 'tau_acc', 'hml', 'taum'):
+                out[f'c_fo_{nm}'] = getattr(fo.o, nm)
+            for nm in ('eta', 'eta_prev', 'ub', 'ub0', 'tide'):
+                v = getattr(fo.o.core, nm, None)
+                if isinstance(v, cp.ndarray): out[f'c_foc_{nm}'] = v
         # the ocean's barotropic mode (its free surface and depth-mean current, their previous values) and the tide's
         oc = getattr(self.sea, 'core', None) if self.sea is not None else None
         for nm in ('eta', 'eta_prev', 'ub', 'ub0', 'tide'):

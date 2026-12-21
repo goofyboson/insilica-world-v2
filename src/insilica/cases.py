@@ -1755,3 +1755,7 @@ for _nm, _b in (('earth10hzvsgp', 'earth10hzvsg'), ('earth10hzvwkp', 'earth10hzv
 # (#517, trial) #513's deep criterion with the shallow plumes it rejects kept as shallow cumulus (ent_sh 2: twice the deep entrainment, the IFS's)
 PRESETS['earth10hzvwkds'] = dict(PRESETS['earth10hzvwkd'], air=dict(PRESETS['earth10hzvwkd']['air'], physics=dict(PRESETS['earth10hzvwkd']['air']['physics'], ent_sh=2.0)))
 PRESETS['earth10hzvwkdls'] = dict(PRESETS['earth10hzvwkdl1'], air=dict(PRESETS['earth10hzvwkdl1']['air'], physics=dict(PRESETS['earth10hzvwkdl1']['air']['physics'], ent_sh=2.0)))
+# (#518, trials) the ocean on the n = 5 grid under the n = 4 air (fineocean.py): #513's Lock combination (vwkdl1) and with #517's shallow
+# cumulus (vwkdls)
+for _nm, _b in (('earth10hzvwkdlf', 'earth10hzvwkdl1'), ('earth10hzvwkdlsf', 'earth10hzvwkdls')):
+    PRESETS[_nm] = dict(PRESETS[_b], ocean=dict(PRESETS[_b]['ocean'], fine_n=5))

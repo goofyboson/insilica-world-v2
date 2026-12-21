@@ -90,9 +90,9 @@ extern "C" __global__ void fo_recon(int N, const int* cellEdge, const real* R, c
 }
 
 // The impulse to the fine ocean's layer 0: at each open fine edge the shell's vectors interpolated (weights over the nearby sea parents)
-// and taken along the edge's normal
+// and taken along the edge's normal; its stress (N/m^2) summed as tau^2 dt in tau5 (the mixed layer's u*, as couple_stress's tau_acc)
 extern "C" __global__ void fo_stress(int N5, int E5, int K, const int* idx, const real* wt, const real* V4, const real* ne5, const int* eI,
-                                     const int* eJ, const real* h5, real* u5, const real* wall5, real rho) {
+                                     const int* eJ, const real* h5, real* u5, const real* wall5, real rho, real dt, real* tau5) {
   LOOP1(e, E5)
   if (wall5 && !(wall5[e] > 0)) return;
   real v0 = 0, v1 = 0, v2 = 0;
@@ -104,6 +104,7 @@ extern "C" __global__ void fo_stress(int N5, int E5, int K, const int* idx, cons
   }
   const real sn = v0 * ne5[(size_t)e * 3] + v1 * ne5[(size_t)e * 3 + 1] + v2 * ne5[(size_t)e * 3 + 2];
   u5[e] += sn / (rho * (real)0.5 * (h5[eI[e]] + h5[eJ[e]]));
+  tau5[e] += sn * sn / dt;
 }
 
 // The kinetic energy the fine ocean's stirring of its mixed layer removed (ocn_umix's diss, J/m^2 per fine edge, weighted by l d) to the

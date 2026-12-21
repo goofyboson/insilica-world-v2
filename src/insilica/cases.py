@@ -1759,3 +1759,5 @@ PRESETS['earth10hzvwkdls'] = dict(PRESETS['earth10hzvwkdl1'], air=dict(PRESETS['
 # cumulus (vwkdls)
 for _nm, _b in (('earth10hzvwkdlf', 'earth10hzvwkdl1'), ('earth10hzvwkdlsf', 'earth10hzvwkdls')):
     PRESETS[_nm] = dict(PRESETS[_b], ocean=dict(PRESETS[_b]['ocean'], fine_n=5))
+# (#519, trial) #517's package with Lock's cloud-top mixing weighted by the cloud's cover (#500, sc_cloud 2): the tropical sea's 2 m air 0.732 -> 0.750
+PRESETS['earth10hzvwkdls2'] = dict(PRESETS['earth10hzvwkdls'], air=dict(PRESETS['earth10hzvwkdls']['air'], hybrid=dict(PRESETS['earth10hzvwkdls']['air']['hybrid'], sc_cloud=2)))

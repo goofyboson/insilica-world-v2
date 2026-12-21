@@ -151,7 +151,8 @@ class FineOcean:
         self.k['fo_recon'](*grid_dims(self.N4), (i32(self.N4), dg4.cellEdge, self.R4, self.s4, self.V4))
         d5 = self.dg5
         self.k['fo_stress'](*grid_dims(self.E5), (i32(self.N5), i32(self.E5), i32(self.K), self.widx, self.wwt, self.V4, self.ne5, d5.eI, d5.eJ,
-                                                  o.h, o.u, o.core.wall if o.core.wall is not None else NULL, R(o.cfg['rho'])))
+                                                  o.h, o.u, o.core.wall if o.core.wall is not None else NULL, R(o.cfg['rho']),
+                                                  R(dt), o.tau_acc))
         self.diss5.fill(0)
         o.k['ocn_umix'](*grid_dims(self.E5), (i32(self.N5), i32(self.E5), i32(o.L), o.h, o.u, o.hml, d5.eI, d5.eJ,
                                               o.core.wall if o.core.wall is not None else NULL, R(o.cfg['rho']), self.diss5))

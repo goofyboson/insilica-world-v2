@@ -1743,3 +1743,7 @@ PRESETS['earth10hzvwkd25'] = dict(_W25, wind_cap=2, top_mode=1, air=dict(_W25['a
 # the subcloud layer there (LOCKCU, Lock et al. 2000's cumulus-capped types); the decks and clear layers keep Lock's mixing
 for _nm, _b in (('earth10hzvwkdc', 'earth10hzvwkdl'), ('earth10hzvwkdc1', 'earth10hzvwkdl1')):
     PRESETS[_nm] = dict(PRESETS[_b], air=dict(PRESETS[_b]['air'], hybrid=dict(PRESETS[_b]['air']['hybrid'], lcl=200.0, lockcu=1)))
+# (#515, trials) the ocean's mesoscale eddies' bolus transport (Gent & McWilliams 1990, kappa_gm 1000 m^2/s on the moving layers' interfaces):
+# #512's momentum fixes (vwk05), the tests' Earth (vsg), #513's Lock combination (vwkdl1)
+for _nm, _b in (('earth10hzvwkg', 'earth10hzvwk05'), ('earth10hzvsgg', 'earth10hzvsg'), ('earth10hzvwkdlg', 'earth10hzvwkdl1')):
+    PRESETS[_nm] = dict(PRESETS[_b], ocean=dict(PRESETS[_b]['ocean'], kappa_gm=1000.0))

@@ -282,6 +282,54 @@ extern "C" __global__ void ocn_diffuse(int N, int L, const real* h, const real* 
   }
 }
 
+// (V2-7c, #515) The mesoscale eddies' bolus transport (Gent & McWilliams 1990): a ~480 km cell resolves none of the baroclinic eddies
+// that flatten the ocean's density surfaces, so every coarse ocean model parameterizes them; in a layered ocean the parameterization is
+// the diffusion of the interior interfaces' depths, de/dt = div(kappa_gm grad e) (Gent, Willebrand, McDougall & McWilliams 1995), the
+// layers' volume moved with its heat and salt (upwind), each column's volume unchanged. Interfaces k0+1 .. L-1 only: the surface, the
+// fixed layers' base (k0, at a fixed depth) and the sea floor are not diffused. Each interface's exchange at an edge is the same seen
+// from both cells (exactly conserved; each column's volume kept), capped by its two donors' volume above hmin (a twelfth of it per
+// interface and edge over dt). Out to hn, Tn, Sn and M (h area).
+extern "C" __global__ void ocn_gm(int N, int L, int k0, const real* h, const real* T, const real* S, real* hn, real* Tn, real* Sn, real* M,
+                                  const int* cellEdge, const int* eI, const int* eJ, const real* le, const real* de, const real* areaCell,
+                                  const real* wall, const real* land, real kappa, real hmin, real dt) {
+  LOOP1(i, N)
+  if (land && land[i] > (real)0.5) {
+    for (int k = 0; k < L; k++) { const size_t a = (size_t)k * N + i; hn[a] = h[a]; Tn[a] = T[a]; Sn[a] = S[a]; }
+    return;
+  }
+  real ei[LMAX + 1], dV[LMAX], dT[LMAX], dS[LMAX];
+  ei[0] = 0;
+  for (int k = 0; k < L; k++) { ei[k + 1] = ei[k] + h[(size_t)k * N + i]; dV[k] = dT[k] = dS[k] = 0; }
+  for (int m = 0; m < 6; m++) {
+    const int e = cellEdge[i * 6 + m];
+    if (e < 0) break;
+    if (wall && wall[e] == 0) continue;
+    const int j = eI[e] == i ? eJ[e] : eI[e];
+    if (land && land[j] > (real)0.5) continue;
+    const real c = kappa * le[e] / de[e];
+    real ej = 0;
+    for (int k = 0; k < L; k++) {
+      ej += h[(size_t)k * N + j];
+      const int m_ = k + 1;                                        // interface m_ (top of layer m_), between layers k and m_
+      if (m_ < k0 + 1 || m_ > L - 1) continue;
+      // volume of the layer above (k) into cell i, the same volume of the layer below (m_) out of it
+      real G = c * (ej - ei[m_]);
+      const size_t ak = (size_t)k * N, am = (size_t)m_ * N;
+      const int du = G > 0 ? j : i, dl = G > 0 ? i : j;            // the donors: the upper layer's and the lower layer's
+      const real cap = fmin(fmax((real)0, h[ak + du] - hmin) * areaCell[du], fmax((real)0, h[am + dl] - hmin) * areaCell[dl]) / (12 * dt);
+      G = fmax(-cap, fmin(cap, G)) * dt;
+      dV[k] += G; dT[k] += G * T[ak + du]; dS[k] += G * S[ak + du];
+      dV[m_] -= G; dT[m_] -= G * T[am + dl]; dS[m_] -= G * S[am + dl];
+    }
+  }
+  for (int k = 0; k < L; k++) {
+    const size_t a = (size_t)k * N + i;
+    const real V = h[a] * areaCell[i], Vn = V + dV[k];
+    hn[a] = Vn / areaCell[i]; M[a] = Vn;
+    Tn[a] = (V * T[a] + dT[k]) / Vn; Sn[a] = (V * S[a] + dS[k]) / Vn;
+  }
+}
+
 // Salt with the water the mixing moves between layers (wx as in Layers.exchange, applied before it; upwind, conserved).
 // Density classes (V2-6d, #169): layers k >= 1 each stand for a class of water, its density that of T_class[k] at S_ref
 // (Bk = b / g). Heating, cooling, freshening and mixing change a layer's density; in a layered ocean such a change is water

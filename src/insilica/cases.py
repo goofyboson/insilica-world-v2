@@ -1747,3 +1747,8 @@ for _nm, _b in (('earth10hzvwkdc', 'earth10hzvwkdl'), ('earth10hzvwkdc1', 'earth
 # #512's momentum fixes (vwk05), the tests' Earth (vsg), #513's Lock combination (vwkdl1)
 for _nm, _b in (('earth10hzvwkg', 'earth10hzvwk05'), ('earth10hzvsgg', 'earth10hzvsg'), ('earth10hzvwkdlg', 'earth10hzvwkdl1')):
     PRESETS[_nm] = dict(PRESETS[_b], ocean=dict(PRESETS[_b]['ocean'], kappa_gm=1000.0))
+# (#516, trials) the Isthmus of Panama closed to the ocean (ocean.PANAMA, a barrier along Central America): at n = 4 its cells were sea,
+# 1,400-2,300 m deep, and ~47 Sv ran from the Pacific into the Atlantic and south through it
+from .ocean import PANAMA as _PANAMA
+for _nm, _b in (('earth10hzvsgp', 'earth10hzvsg'), ('earth10hzvwkp', 'earth10hzvwk05'), ('earth10hzvwkdlp', 'earth10hzvwkdl1')):
+    PRESETS[_nm] = dict(PRESETS[_b], ocean=dict(PRESETS[_b]['ocean'], barriers=(_PANAMA,)))

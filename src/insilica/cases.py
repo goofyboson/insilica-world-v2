@@ -1770,4 +1770,5 @@ PRESETS['ridge_dls2'] = dict(_D2, build=lambda g: aquam_build(g, ridge_height), 
 PRESETS['earth10hzvwkdls2e'] = dict(PRESETS['earth10hzvwkdls2'], ocean=dict(PRESETS['earth10hzvwkdls2']['ocean'], eos_currents=0.0))
 # (#519, trials) and the shallow cumulus raining none of their condensate (cu_norain at the deep criterion's 200 hPa, #369): trade cumulus drizzle
 for _nm, _b in (('earth10hzvwkdls2n', 'earth10hzvwkdls2'), ('ridge_dls2n', 'ridge_dls2')):
-    PRESETS[_nm] = dict(PRESETS[_b], air=dict(PRESETS[_b]['air'], physics=dict(PRESETS[_b]['air']['physics'], cu_norain=20000.0)))
+    PRESETS[_nm] = dict(PRESETS[_b], air=dict(PRESETS[_b]['air'], physics=dict(PRESETS[_b]['air']['physics'], cu_norain=20000.0,
+                        air_defs=list(PRESETS[_b]['air']['physics']['air_defs']) + ['-DSHNORAIN'])))

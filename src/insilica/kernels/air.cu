@@ -2506,6 +2506,11 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
           // ~150 hPa over the sea)
           if (P.cu_norain > 0 && !cu && cloudy && pcb_ - ptd_ < P.cu_norain) det = cond;
           if (P.c0_pl > 0 && !cu && cloudy) det = fmax((real)0, cond - rpo_);   // (c0_pl, #399: what did not rain on the way leaves as cloud)
+#ifdef SHNORAIN
+          // (#519, compiled only when on) cu_norain over c0_pl too: a shallow cloud rains none of what it condensed on the way (with c0_pl the
+          // line above had set the rain on the way regardless)
+          if (P.cu_norain > 0 && !cu && cloudy && pcb_ - ptd_ < P.cu_norain) det = cond;
+#endif
           // anv (#332): a share of what would rain leaves the plume's top as anvil cloud (the convective region's condensate carried into
           // the stratiform region: Gamache & Houze 1983; Houze 1997); it falls out of the layer's cloud as the stratiform rain, or evaporates
           if (P.anv > 0 && cloudy && cond > det) det += P.anv * (cond - det);

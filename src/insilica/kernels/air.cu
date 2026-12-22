@@ -2430,7 +2430,13 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
         // (Grant 2001; BOMEX's LES ~0.02-0.03 kg/m2/s, about 0.04 rho w*). Relaxing the conditionally unstable start's buoyancy over tau_conv
         // carried 0.042 kg/m2/s through 2 km in the first hour, while the LES's clouds formed with <0.005 there, and its compensating subsidence
         // warmed the 1312 m layer 1.2 K that never came back (#385)
+#ifdef SHCAP
+        // (#521, compiled only when on) Grant (2001)'s cap for the shallow cumulus only (shal_, #517): the subcloud layer's equilibrium sets a
+        // shallow cloud's base mass flux (the UM's and the IFS's shallow closures), while a deep plume keeps its buoyancy closure (the IFS's CAPE)
+        if (shal_ && P.cb_cap > 0 && P.hyb_n > 0 && ws_r > 0 && rho_r > 0 && ptd_ < pcb_ && pcb_ < ps) {
+#else
         if (P.cb_cap > 0 && P.hyb_n > 0 && ws_r > 0 && rho_r > 0 && ptd_ < pcb_ && pcb_ < ps) {
+#endif
           const real hb_ = (real)AIR_RD * Tsa / P.grav * log(ps / fmax(ps - P.grav * mu[bot], (real)1));
           const real zi_ = (real)AIR_RD * Tsa / P.grav * log(ps / pcb_);
           mc = fmin(mc, P.cb_cap * rho_r * ws_r * cbrt(fmax(zi_, hb_) / hb_) * dt);

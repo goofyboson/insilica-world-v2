@@ -1790,3 +1790,8 @@ PRESETS['earth10hzvwkdls2v'] = dict(PRESETS['earth10hzvwkdls2'], ocean=dict(PRES
 PRESETS['ridge_dls2G'] = _rv('ridge_dls2', phy=dict(gw_kel=0.002))
 PRESETS['ridge_dls2R'] = _rv('ridge_dls2', phy=dict(air_defs=['-DDRYW=0.1', '-DO3LAT', '-DLWSLIV=300']))
 PRESETS['ridge_dls2O'] = _rv('ridge_dls2', phy=dict(air_defs=['-DDRYW=0.1', '-DGUSTR'], eps_s=0.95))
+# (#521, trials) #519's package with the tropical upper troposphere resolved under the resolved stratosphere: theta* every 5 K from 330 to
+# 360 K and 370 K (#452's outflow classes, 28 layers; earth10hzdo's tropics within ~1 K of NCEP over the observed sea, the package's 3-5 K
+# cold at 300-400 hPa) and 360, 340 K only (#491, 25 layers)
+PRESETS['earth10hzvwkdls2o'] = _strat_trop(PRESETS['earth10hzvwkdls2'], HS_STARS, HO_STARS)
+PRESETS['earth10hzvwkdls2w'] = _strat_trop(PRESETS['earth10hzvwkdls2'], HS_STARS, HW_TROP)

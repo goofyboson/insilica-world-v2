@@ -1772,3 +1772,21 @@ PRESETS['earth10hzvwkdls2e'] = dict(PRESETS['earth10hzvwkdls2'], ocean=dict(PRES
 for _nm, _b in (('earth10hzvwkdls2n', 'earth10hzvwkdls2'), ('ridge_dls2n', 'ridge_dls2')):
     PRESETS[_nm] = dict(PRESETS[_b], air=dict(PRESETS[_b]['air'], physics=dict(PRESETS[_b]['air']['physics'], cu_norain=20000.0,
                         air_defs=list(PRESETS[_b]['air']['physics']['air_defs']) + ['-DSHNORAIN'])))
+# (#520, trials) RIDGE's rain shadow under ridge_dls2's parts: without Lock's mixing (L), without the deep criterion and its shallow plumes (D),
+# without the shallow plumes only (S), without both (LD)
+def _rv(b, hyb=None, phy=None):
+    a = PRESETS[b]['air']
+    return dict(PRESETS[b], air=dict(a, hybrid=dict(a['hybrid'], **(hyb or {})), physics=dict(a['physics'], **(phy or {}))))
+_LOFF, _DOFF = dict(sc=0.0, ent=0.0, sc_cloud=0), dict(deep_dp=0.0, ent_sh=0.0)
+PRESETS['ridge_dls2L'] = _rv('ridge_dls2', hyb=_LOFF)
+PRESETS['ridge_dls2D'] = _rv('ridge_dls2', phy=_DOFF)
+PRESETS['ridge_dls2S'] = _rv('ridge_dls2', phy=dict(ent_sh=0.0))
+PRESETS['ridge_dls2LD'] = _rv('ridge_dls2', hyb=_LOFF, phy=_DOFF)
+PRESETS['earth10hzvwkdls2p'] = dict(PRESETS['earth10hzvwkdls2'], ocean=dict(PRESETS['earth10hzvwkdls2']['ocean'], barriers=(_PANAMA,)))   # (#520, trial) with #516's Panama
+PRESETS['ridge_wk'] = dict(PRESETS['ridge_m'], wind_cap=2, top_mode=1)   # (#520, trial) #512's RIDGE run (ridge_m with wind_cap 2, top_mode 1)
+# (#520, trial) the ocean's viscosity resolving its western boundary layer better (visc4_U 5: Munk width (nu4 / beta)^(1/5) ~190 km against ~120)
+PRESETS['earth10hzvwkdls2v'] = dict(PRESETS['earth10hzvwkdls2'], ocean=dict(PRESETS['earth10hzvwkdls2']['ocean'], visc4_U=5.0))
+# (#520, trials) the rest of ridge_dls2's base against ridge_wk: the Kelvin-wave flux (G), the rain's gusts (R), the radiation's settings (O)
+PRESETS['ridge_dls2G'] = _rv('ridge_dls2', phy=dict(gw_kel=0.002))
+PRESETS['ridge_dls2R'] = _rv('ridge_dls2', phy=dict(air_defs=['-DDRYW=0.1', '-DO3LAT', '-DLWSLIV=300']))
+PRESETS['ridge_dls2O'] = _rv('ridge_dls2', phy=dict(air_defs=['-DDRYW=0.1', '-DGUSTR'], eps_s=0.95))

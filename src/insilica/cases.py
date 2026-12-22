@@ -1804,3 +1804,4 @@ for _nm, _b in (('ridge_dls2o', 'earth10hzvwkdls2o'), ('ridge_dls2w', 'earth10hz
 # (diagnostics, #521) the same with thin_wind 30 kg/m^2 (#83's 100 put the 330-370 K classes at 60-40 S, 10-13 hPa each, under it)
 PRESETS['earth10hzvwkdls2ot'] = dict(PRESETS['earth10hzvwkdls2o'], thin_wind=30.0)
 PRESETS['earth10hzvwkdls2wt'] = dict(PRESETS['earth10hzvwkdls2w'], thin_wind=30.0)
+PRESETS['earth10hzvwkdls2t'] = dict(PRESETS['earth10hzvwkdls2'], thin_wind=30.0)   # (diagnostic, #521)

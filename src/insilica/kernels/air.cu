@@ -267,6 +267,28 @@ __device__ real condense(real& th, real& q, real pib, real p, const Par& P) {
 
 // The theta* of interface j (between layers j and j+1).
 __device__ __forceinline__ real tstar(int j, int L, const Par& P) { return j == L - 2 ? P.theta_star : P.ths[j]; }
+#ifdef HYBUP
+// (#522, compiled only when on) Bleck's hybrid generalized coordinate in the upper troposphere (Bleck & Benjamin 1993, RUC; Bleck et al.
+// 2010, NOAA's FIM; HYCOM): the theta layers whose class lies within HU_TLO..HU_THI K keep at least HYBUP Pa. Where their classes crowd
+// into the mid-latitude tropopause a layer is inflated with the air below it and follows pressure; where there is room again it is
+// restored to its class with the air above. hu_band: layer k is one of them
+#ifndef HU_TLO
+#define HU_TLO 330.0
+#endif
+#ifndef HU_THI
+#define HU_THI 380.0
+#endif
+#ifndef HU_M
+#define HU_M 0.25
+#endif
+__device__ __forceinline__ bool hu_band(int k, int L, const Par& P) {
+  return k >= 1 && k < L - 1 - P.hyb_n && tstar(k, L, P) >= (real)HU_TLO - (real)1e-6 && tstar(k - 1, L, P) <= (real)HU_THI + (real)1e-6;
+}
+// a layer inside its class (one inflated below it holds the air of the layer below, not its class's spread)
+#define HU_IN(k_, th_, L_) (!hu_band((k_), (L_), P) || (th_) > tstar((k_), (L_), P))
+#else
+#define HU_IN(k_, th_, L_) true
+#endif
 // (#250) the cloud layer: the one cu_edges found, else the layer above the cumulus layer
 __device__ __forceinline__ int cloud_k(int bot, const Par& P) { return P.kcl >= 0 ? P.kcl : bot - 2 - P.ntr; }
 
@@ -391,7 +413,7 @@ __device__ real condense_k(int k, const real* mu, real* th, real* q, const real*
   if (P.sat_layer > 0) {
     real pt = 0;
     for (int j = 0; j < k; j++) pt += P.grav * mu[j];
-    if (P.sat_prof > 0 && k >= P.edge_k && k < P.Lm1 && th[k] < tstar(k - 1, P.Lm1 + 1, P))
+    if (P.sat_prof > 0 && k >= P.edge_k && k < P.Lm1 && th[k] < tstar(k - 1, P.Lm1 + 1, P) && HU_IN(k, th[k], P.Lm1 + 1))
       return condense_spread(tstar(k, P.Lm1 + 1, P), tstar(k - 1, P.Lm1 + 1, P), th[k], q[k], pib[k], pt, pt + P.grav * mu[k], P);
     // the bottom layer is mixed, its vapor even through its depth: clouds at its top aren't rain; it rains by itself only when saturated at its base, and plumes take the rest (decision #93)
     if (P.sat_base > 0 && k == 2) { const real pb = pt + P.grav * mu[k]; return condense(th[k], q[k], P.cp * FPOW(pb / P.p0, P.kappa), pb, P); }
@@ -408,7 +430,7 @@ __device__ void layer_cap(int k, const real* mu, real th, const Par& P, real& qs
   real pt = 0;
   for (int j = 0; j < k; j++) pt += P.grav * mu[j];
   const real pb = pt + P.grav * mu[k];
-  const bool spread = P.sat_prof > 0 && k >= P.edge_k && k < P.Lm1 && th < tstar(k - 1, P.Lm1 + 1, P);
+  const bool spread = P.sat_prof > 0 && k >= P.edge_k && k < P.Lm1 && th < tstar(k - 1, P.Lm1 + 1, P) && HU_IN(k, th, P.Lm1 + 1);
   const real ea = spread ? tstar(k, P.Lm1 + 1, P) : (real)0, eb = spread ? tstar(k - 1, P.Lm1 + 1, P) : (real)0;
   const real s = spread ? edge_shape(ea, eb, th) : (real)0, es = spread ? ES(s) : (real)0;
   fast qf = 0, dqf = 0;
@@ -439,7 +461,7 @@ __device__ real edge_q(int k, bool top, const real* mu, const real* th, const re
   for (int j = 0; j < k; j++) pt += P.grav * mu[j];
   const real p = top ? pt : pt + P.grav * mu[k];
   if (!(p > 0)) return q[k];
-  const bool spread = P.sat_prof > 0 && k >= P.edge_k && k < P.Lm1 && th[k] < tstar(k - 1, L, P);
+  const bool spread = P.sat_prof > 0 && k >= P.edge_k && k < P.Lm1 && th[k] < tstar(k - 1, L, P) && HU_IN(k, th[k], L);
   const real te = spread ? (top ? tstar(k - 1, L, P) : tstar(k, L, P)) : th[k];
   const real T = te * FPOW(p / P.p0, P.kappa);
   const real qe = T < 160 ? (real)0 : q[k] * (real)qsat_a((fast)T, (fast)p, P.ice_air) / qs;
@@ -605,7 +627,7 @@ __device__ real base_T(int k, const real* mu, const real* th, const Par& P) {
   real pt = 0;
   for (int j = 0; j < k; j++) pt += P.grav * mu[j];
   const real pb = pt + P.grav * mu[k];
-  const bool spread = P.sat_prof > 0 && k >= P.edge_k && k < P.Lm1 && th[k] < tstar(k - 1, P.Lm1 + 1, P);
+  const bool spread = P.sat_prof > 0 && k >= P.edge_k && k < P.Lm1 && th[k] < tstar(k - 1, P.Lm1 + 1, P) && HU_IN(k, th[k], P.Lm1 + 1);
   return (spread ? tstar(k, P.Lm1 + 1, P) : th[k]) * FPOW(pb / P.p0, P.kappa);
 }
 
@@ -1237,7 +1259,12 @@ __device__ void crossing(int L, const Par& P, real* mu, real* th, real* q, const
       if (gross) gross[2 * j + 1] = down;
     } else if (da < 0) {
       real down;
-      if (th[a] <= ts_) { down = mu[a] - P.floor_; thd = th[a]; }
+      if (th[a] <= ts_) {
+#ifdef HYBUP
+        if (hu_band(a, L, P)) { down = (-da) * (real)0.5 * (mu[a] + mu[b]) / fmax((real)1, (th[a] - dth[a]) - (th[b] - dth[b])); thd = th[a]; } else
+#endif
+        { down = mu[a] - P.floor_; thd = th[a]; }
+      }
       else if (a == 0) down = mu[a] * (-da) / (2 * ((th[a] - dth[a]) - ts_));
       else {                                                // a middle layer's bottom edge
 #ifdef SIGX
@@ -1309,6 +1336,35 @@ __device__ void crossing(int L, const Par& P, real* mu, real* th, real* q, const
     }
   }
 }
+
+#ifdef HYBUP
+// (#522) the regrid, top down, after the column's physics: a band layer thinner than HYBUP takes the air below it up to that thickness
+// (the layer below keeps HYBUP); one colder than HU_M into its class takes the air above it until it is there, as far as the layer above
+// keeps HYBUP. Whole-layer air at its layer's theta and vapor; the column's energy kept by move_mass; wxo books the mass for the winds
+__device__ void hyb_up(int L, const Par& P, real* mu, real* th, real* q, real* pib, real* wxo, real* cl) {
+  const real mmin = (real)HYBUP / P.grav;
+  for (int k = 1; k + 1 < L; k++) {
+    if (!hu_band(k, L, P)) continue;
+    if (mu[k] < mmin) {
+      const int b = k + 1;
+      const real dm = fmin(mmin - mu[k], fmax(mu[b] - fmax(mmin, P.floor_), (real)0));
+      if (dm > 0) {
+        move_mass(L, P, mu, th, q, pib, b, k, dm, th[b], th[b], q[b], q[b], cl);
+        wxo[k] += dm;
+      }
+    }
+    const real tt = tstar(k, L, P) + (real)HU_M * (tstar(k - 1, L, P) - tstar(k, L, P));
+    if (th[k] < tt - (real)0.01 && th[k - 1] > tt + (real)0.01) {
+      const int a = k - 1;
+      const real x = fmin(mu[k] * (tt - th[k]) / (th[a] - tt), fmax(mu[a] - fmax(mmin, P.floor_), (real)0));
+      if (x > 0) {
+        move_mass(L, P, mu, th, q, pib, a, k, x, th[a], th[a], q[a], q[a], cl);
+        wxo[a] -= x;
+      }
+    }
+  }
+}
+#endif
 
 // The longwave optical depth above pressure p in a column whose surface is at ps: tau0 [f s + (1 - f) s^4], s = p / ps
 // (Frierson et al. 2006's gray profile: a linear part for well-mixed absorbers, a quartic one for vapor, which sits low;
@@ -2161,7 +2217,7 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
         const real avail = mu[k] - P.floor_;
         if (avail > 0) {
           const real e = reach_edge(k), D = th[k] - e;
-          const bool spread = D > 0 && th[k] < tstar(k - 1, L, P);
+          const bool spread = D > 0 && th[k] < tstar(k - 1, L, P) && HU_IN(k, th[k], L);
           real x = spread ? (th[bot] > e ? mu[bot] / mu[k] * (sqrt(1 + mu[k] * (th[bot] - e) / (mu[bot] * D)) - 1) : (real)0)
                           : (th[k] < th[bot] ? (real)1 : (real)0);
           const real want = fmin((real)1, x) * mu[k];
@@ -2999,6 +3055,9 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
   }
   SNAP(9)
   if (conv) conv[i] = mc;
+#ifdef HYBUP
+  hyb_up(L, P, mu, th, q, pib, wxo, cloudy ? cl : (real*)0);
+#endif
   for (int j = 0; j + 1 < L; j++) wx[(size_t)j * N + i] = wxo[j];
 #ifdef GASX
   if (xfer) for (int g = 0; g < GASN; g++) for (int k = 0; k < L; k++) xfer[((size_t)g * L + k) * N + i] = xfl[g * LMAX + k];

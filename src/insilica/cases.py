@@ -1805,3 +1805,19 @@ for _nm, _b in (('ridge_dls2o', 'earth10hzvwkdls2o'), ('ridge_dls2w', 'earth10hz
 PRESETS['earth10hzvwkdls2ot'] = dict(PRESETS['earth10hzvwkdls2o'], thin_wind=30.0)
 PRESETS['earth10hzvwkdls2wt'] = dict(PRESETS['earth10hzvwkdls2w'], thin_wind=30.0)
 PRESETS['earth10hzvwkdls2t'] = dict(PRESETS['earth10hzvwkdls2'], thin_wind=30.0)   # (diagnostic, #521)
+# (#522, trials) Bleck's hybrid generalized coordinate in the upper troposphere (Bleck & Benjamin 1993; Bleck et al. 2010, NOAA's FIM):
+# on #521's finer 330-380 K classes, each of those layers keeps at least `dp` hPa: where the classes crowd into the mid-latitude tropopause
+# (10-13 hPa each at 60-40 S) they follow pressure; in the tropics, where they are thick, they stay isentropic
+
+
+def _hybup(base, dp, lo=330.0, hi=380.0):
+    ph = base['air']['physics']
+    defs = list(ph.get('air_defs') or ()) + [f'-DHYBUP={dp * 100.0:.1f}', f'-DHU_TLO={lo:.1f}', f'-DHU_THI={hi:.1f}']
+    return dict(base, air=dict(base['air'], physics=dict(ph, air_defs=defs)))
+
+
+for _dp in (15, 20, 25, 30):
+    PRESETS[f'earth10hzvwkdls2wh{_dp}'] = _hybup(PRESETS['earth10hzvwkdls2w'], _dp)
+    PRESETS[f'earth10hzvwkdls2oh{_dp}'] = _hybup(PRESETS['earth10hzvwkdls2o'], _dp)
+PRESETS['earth10hzvwkdls2wh40'] = _hybup(PRESETS['earth10hzvwkdls2w'], 40)
+PRESETS['ridge_dls2wh30'] = _hybup(PRESETS['ridge_dls2w'], 30)

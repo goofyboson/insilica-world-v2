@@ -1647,8 +1647,8 @@ PRESETS['earth10hzvso'] = dict(PRESETS['earth10hzvs'], air=dict(PRESETS['earth10
 # WEATHER's rain were measured on `aqua`, the three-layer air of V2-4 that the Earth retired): the tests' Earth's air (23 layers, its
 # k-tables, plumes and hybrid zone) over a 100 m slab sea, no land (aqua_m) or #84's ridge (ridge_m), started from Earth's sea columns'
 # zonal means at rest; over the ridge the zone's layers thinned in proportion so the column stands in hydrostatic balance on the ground
-def aquam_build(g, terrain=None):
-    H, b, U, x = PRESETS['earth10hzj']['build'](g)
+def aquam_build(g, terrain=None, base='earth10hzj'):
+    H, b, U, x = PRESETS[base]['build'](g)   # (#521: base, the preset whose layers it takes)
     land = np.asarray(earth_land(g)[0], dtype=bool)
     latd = np.degrees(g.lat); band = np.clip(((latd + 90) // 5).astype(int), 0, 35)
     h, T, Q, Ts = H.copy(), x['theta'].copy(), x['q'].copy(), np.array(x['Ts'], dtype=float).copy()
@@ -1795,3 +1795,12 @@ PRESETS['ridge_dls2O'] = _rv('ridge_dls2', phy=dict(air_defs=['-DDRYW=0.1', '-DG
 # cold at 300-400 hPa) and 360, 340 K only (#491, 25 layers)
 PRESETS['earth10hzvwkdls2o'] = _strat_trop(PRESETS['earth10hzvwkdls2'], HS_STARS, HO_STARS)
 PRESETS['earth10hzvwkdls2w'] = _strat_trop(PRESETS['earth10hzvwkdls2'], HS_STARS, HW_TROP)
+# (#521, trials) RIDGE's world on those layers and physics
+for _nm, _b in (('ridge_dls2o', 'earth10hzvwkdls2o'), ('ridge_dls2w', 'earth10hzvwkdls2w')):
+    _B = PRESETS[_b]
+    PRESETS[_nm] = dict(_B, build=(lambda bb: lambda g: aquam_build(g, ridge_height, bb))(_b), land=lambda g: ridge_height(g) > 0, ocean=None,
+                        ocean_init=None, tides=False, rough=None, sso=None, cover=None, nbot=None, shelf=0.0,
+                        air=dict(_B['air'], physics=dict(_B['air']['physics'], oro=0.0, cover=0.0)))
+# (diagnostics, #521) the same with thin_wind 30 kg/m^2 (#83's 100 put the 330-370 K classes at 60-40 S, 10-13 hPa each, under it)
+PRESETS['earth10hzvwkdls2ot'] = dict(PRESETS['earth10hzvwkdls2o'], thin_wind=30.0)
+PRESETS['earth10hzvwkdls2wt'] = dict(PRESETS['earth10hzvwkdls2w'], thin_wind=30.0)

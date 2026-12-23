@@ -1868,3 +1868,8 @@ for _nm in ('earth10hzj', 'earth10hzvwkdls2r', 'earth10hzvwkdls2rn', 'earth10hzv
 # (#525, trials) the ocean's western boundary currents wide enough for the grid (munk), alone and with the eddies' bolus transport
 PRESETS['earth10hzvwkdls2rmk'] = dict(PRESETS['earth10hzvwkdls2rm'], ocean=dict(PRESETS['earth10hzvwkdls2rm']['ocean'], munk=1.0))
 PRESETS['earth10hzvwkdls2rmkg'] = dict(PRESETS['earth10hzvwkdls2rmk'], ocean=dict(PRESETS['earth10hzvwkdls2rmk']['ocean'], kappa_gm=1000.0))
+# (#525, trials) the squeezed-layer handling only on the sea floor (#174's shelf_bed): the hybrid ocean never had it on, so every fixed layer thinner than
+# shelf (50 m: the top nine, 175 m) lost up to 83% of its pressure force and was stopped within ~7 h all over the open sea
+for _nm in ('earth10hzj', 'earth10hzvwkdls2rm', 'earth10hzvwkdls2rmk', 'earth10hzvwkdls2wh30rm'):
+    PRESETS[_nm + 'b'] = dict(PRESETS[_nm], ocean=dict(PRESETS[_nm]['ocean'], shelf_bed=1.0))
+PRESETS['earth10hzvwkdls2wh30rmkb'] = dict(PRESETS['earth10hzvwkdls2wh30rmb'], ocean=dict(PRESETS['earth10hzvwkdls2wh30rmb']['ocean'], munk=1.0))

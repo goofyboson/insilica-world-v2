@@ -1142,7 +1142,37 @@ PRESETS['earth10h9'] = dict(PRESETS['earth10h'], build=lambda g: earth10h_n(g, 9
 
 
 # ---- V2-7c (#441): the hybrid ocean ----
-def woa_ocean(w):
+def _woa_columns(g, T, S, LA, LO):
+    """(#524) (depth, N) WOA23 columns for the grid's cells: at each depth the area-weighted mean of the 1-degree columns lying in the cell (each in
+    the cell nearest it) that have water there; where none has, the mean of the neighbouring cells' water at that depth, outward ring by ring."""
+    import cupy as cp
+    unit = lambda la, lo: np.stack([np.cos(la) * np.cos(lo), np.cos(la) * np.sin(lo), np.sin(la)], -1)
+    P, C, W = unit(LA, LO).reshape(-1, 3), cp.asarray(unit(g.lat, g.lon)), np.cos(LA).ravel()
+    own = np.concatenate([cp.asnumpy(cp.argmax(cp.asarray(P[a:a + 4096]) @ C.T, axis=1)) for a in range(0, len(P), 4096)])
+    eI, eJ, out = np.asarray(g.eI), np.asarray(g.eJ), []
+    for X in (T, S):
+        X = X.reshape(X.shape[0], -1); Y = np.full((X.shape[0], g.N), np.nan)
+        for k in range(X.shape[0]):
+            m = np.isfinite(X[k])
+            wt = np.bincount(own[m], W[m], g.N); y = np.bincount(own[m], W[m] * X[k, m], g.N) / np.where(wt > 0, wt, np.nan)
+            for _ in range(g.N):
+                bad = ~np.isfinite(y)
+                if not bad.any() or bad.all():
+                    break
+                f, v = (~bad).astype(float), np.where(bad, 0.0, y)
+                n = np.bincount(eI, f[eJ], g.N) + np.bincount(eJ, f[eI], g.N); q = np.bincount(eI, v[eJ], g.N) + np.bincount(eJ, v[eI], g.N)
+                y = np.where(bad & (n > 0), q / np.maximum(n, 1), y)
+            Y[k] = y if np.isfinite(y).any() else Y[k - 1]
+        out.append(Y)
+    return out
+
+
+def woa_ocean_mean(w):
+    """(#524) woa_ocean from the cells' mean columns (_woa_columns), not the nearest 1-degree one's sample with its deepest value below it."""
+    woa_ocean(w, mean_columns=True)
+
+
+def woa_ocean(w, mean_columns=False):
     """Start the ocean's layers from WOA23's annual 1991-2020 temperature and salinity (cache/woa23): each sea cell takes the nearest
     1-degree column with water at the surface, each layer the mean over its depth range (deeper than the column's data, its deepest
     value), on the layers' starting thicknesses; layer 0 (the surface) included; land cells keep their ground."""
@@ -1166,6 +1196,8 @@ def woa_ocean(w):
     for k in range(1, len(z)):                                                   # below the data: the deepest value
         m = ~np.isfinite(cols_T[k]); cols_T[k, m] = cols_T[k - 1, m]
         m = ~np.isfinite(cols_S[k]); cols_S[k, m] = cols_S[k - 1, m]
+    if mean_columns:
+        cols_T, cols_S = _woa_columns(g, T, S, LA, LO)
     h = sea.h.get(); L = h.shape[0]
     top = np.concatenate([np.zeros((1, g.N)), np.cumsum(h, 0)[:-1]]); bot = top + h
     zz = np.concatenate([z, [z[-1] + 1e4]]); cT = np.concatenate([cols_T, cols_T[-1:]]); cS = np.concatenate([cols_S, cols_S[-1:]])
@@ -1830,3 +1862,6 @@ for _nm in ('earth10hzj', 'earth10hzvwkdls2', 'earth10hzvwkdls2wh30'):
 for _nm in ('earth10hzvwkdls2r', 'earth10hzvwkdls2wh30r'):
     PRESETS[_nm + 'n'] = dict(PRESETS[_nm], ocean=dict(PRESETS[_nm]['ocean'], neutral=1.0))
 PRESETS['earth10hzvwkdls2rng'] = dict(PRESETS['earth10hzvwkdls2rn'], ocean=dict(PRESETS['earth10hzvwkdls2rn']['ocean'], kappa_gm=1000.0))   # (#524, trial) and #515's bolus transport, its usual partner
+# (#524, trials) and the ocean started from the cells' mean WOA23 columns
+for _nm in ('earth10hzj', 'earth10hzvwkdls2r', 'earth10hzvwkdls2rn', 'earth10hzvwkdls2wh30r', 'earth10hzvwkdls2wh30rn'):
+    PRESETS[_nm + 'm'] = dict(PRESETS[_nm], ocean_init=woa_ocean_mean)

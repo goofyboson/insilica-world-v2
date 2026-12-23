@@ -1873,3 +1873,6 @@ PRESETS['earth10hzvwkdls2rmkg'] = dict(PRESETS['earth10hzvwkdls2rmk'], ocean=dic
 for _nm in ('earth10hzj', 'earth10hzvwkdls2rm', 'earth10hzvwkdls2rmk', 'earth10hzvwkdls2wh30rm'):
     PRESETS[_nm + 'b'] = dict(PRESETS[_nm], ocean=dict(PRESETS[_nm]['ocean'], shelf_bed=1.0))
 PRESETS['earth10hzvwkdls2wh30rmkb'] = dict(PRESETS['earth10hzvwkdls2wh30rmb'], ocean=dict(PRESETS['earth10hzvwkdls2wh30rmb']['ocean'], munk=1.0))
+# (#526, trials) and the mesoscale eddies through the whole column: the bolus transport by the density surfaces' slope (gm_full), stirring along them (neutral)
+for _nm in ('earth10hzvwkdls2rmkb', 'earth10hzvwkdls2wh30rmkb'):
+    PRESETS[_nm + 'e'] = dict(PRESETS[_nm], ocean=dict(PRESETS[_nm]['ocean'], kappa_gm=1000.0, gm_full=1.0, neutral=1.0))

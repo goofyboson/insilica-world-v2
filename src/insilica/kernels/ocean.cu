@@ -410,6 +410,81 @@ extern "C" __global__ void ocn_gm(int N, int L, int k0, const real* h, const rea
   }
 }
 
+// (V2-7c, #526) The bolus transport over the whole column (kappa_gm with gm_full): ocn_gm above diffuses the moving layers' interfaces alone, so the
+// fixed layers (the top 230 m, where the density surfaces slope most) had no eddies' return of the heat the mean currents carry down, and an
+// interface off its density surface counted by its own slope. Here the transport's streamfunction psi at each edge's interfaces solves Ferrari,
+// Griffies, Nurser & Vallis (2010): N^2 psi - c^2 psi'' = kappa M^2, psi = 0 at the surface and the shallower side's floor, c the first
+// baroclinic wave speed (int N dz / pi, at least 0.1 m/s): kappa times the density surfaces' slope where the water is stratified (Gent et al.
+// 1995), finite and smooth through the mixed layer and weakly stratified water, with no slope limit or taper. M^2, the buoyancy's horizontal
+// gradient, comes from the interface's own slope and the density difference along it (as MOM6's thickness diffusion). Each layer passes the
+// difference of its two interfaces' transports, upwind: each column's volume, and heat and salt, exactly kept; the fixed layers' regridding then
+// makes the vertical part. Capped as ocn_gm.
+extern "C" __global__ void ocn_gm_full(int N, int L, const real* h, const real* T, const real* S, real* hn, real* Tn, real* Sn, real* M,
+                                       const int* cellEdge, const int* eI, const int* eJ, const real* le, const real* de, const real* areaCell,
+                                       const real* wall, const real* land, real grav, real alpha, real alpha2, real beta, real kappa, real hmin, real dt) {
+  LOOP1(i, N)
+  if (land && land[i] > (real)0.5) {
+    for (int k = 0; k < L; k++) { const size_t a = (size_t)k * N + i; hn[a] = h[a]; Tn[a] = T[a]; Sn[a] = S[a]; }
+    return;
+  }
+  const Eos eq = {grav, alpha, alpha2, beta};
+  real dV[LMAX], dT[LMAX], dS[LMAX];
+  for (int k = 0; k < L; k++) dV[k] = dT[k] = dS[k] = 0;
+  for (int m = 0; m < 6; m++) {
+    const int e = cellEdge[i * 6 + m];
+    if (e < 0) break;
+    if (wall && wall[e] == 0) continue;
+    const int c2[2] = {eI[e], eJ[e]};                              // always worked from cell eI's side
+    if (land && (land[c2[0]] > (real)0.5 || land[c2[1]] > (real)0.5)) continue;
+    real D[2] = {0, 0}, z[2] = {0, 0}, X[LMAX + 1], N2[LMAX + 1], zm[LMAX + 1], G[LMAX + 1], cp_[LMAX + 1];
+    for (int k = 0; k < L; k++) for (int s = 0; s < 2; s++) D[s] += h[(size_t)k * N + c2[s]];
+    int n = 0;                                                     // the interfaces 1 .. n above both floors (the layers below more than squeezed)
+    real cw = 0; zm[0] = 0;
+    for (int j = 1; j < L; j++) {
+      real r[2], g[2], zf = 0;
+      for (int s = 0; s < 2; s++) {
+        const size_t u = (size_t)(j - 1) * N + c2[s], l = (size_t)j * N + c2[s];
+        z[s] += h[u]; zf = s == 0 ? D[0] - z[0] : fmin(zf, D[1] - z[1]);
+        const real w = h[u] / (h[u] + h[l]), H = (real)0.5 * (h[u] + h[l]);
+        r[s] = -buoy(T[u] + w * (T[l] - T[u]), S[u] + w * (S[l] - S[u]), eq);
+        g[s] = fmax((real)0, buoy(T[u], S[u], eq) - buoy(T[l], S[l], eq)) / H;
+      }
+      if (zf < 2 * hmin * (L - j)) break;
+      n = j; zm[j] = (real)0.5 * (z[0] + z[1]); N2[j] = (real)0.5 * (g[0] + g[1]);
+      X[j] = N2[j] * (z[1] - z[0]) - (r[1] - r[0]);
+      cw += sqrt(N2[j]) * (zm[j] - zm[j - 1]);
+    }
+    if (n < 1) continue;
+    zm[n + 1] = fmax(fmin(D[0], D[1]), zm[n] + hmin);
+    cw = fmax((real)0.1, cw / (real)3.141592653589793); const real c2w = cw * cw, c = kappa * le[e] / de[e];
+    for (int j = 0; j <= L; j++) G[j] = 0;
+    for (int j = 1; j <= n; j++) {                                 // Thomas; G[j]: volume a second of the layers above interface j from eJ into eI, below it back
+      const real a = zm[j] - zm[j - 1], b = zm[j + 1] - zm[j], q = 2 * c2w / (a + b), lo = q / a, up = q / b;
+      const real p = N2[j] + lo + up - (j > 1 ? lo * cp_[j - 1] : (real)0);
+      cp_[j] = up / p; G[j] = (c * X[j] + lo * G[j - 1]) / p;
+    }
+    for (int j = n - 1; j >= 1; j--) G[j] += cp_[j] * G[j + 1];
+    for (int j = 1; j <= n; j++) {
+      const int du = G[j] > 0 ? c2[1] : c2[0], dl = G[j] > 0 ? c2[0] : c2[1];
+      const real cap = fmin(fmax((real)0, h[(size_t)(j - 1) * N + du] - hmin) * areaCell[du],
+                            fmax((real)0, h[(size_t)j * N + dl] - hmin) * areaCell[dl]) / (12 * dt);
+      G[j] = fmax(-cap, fmin(cap, G[j])) * dt;
+    }
+    const real sg = c2[0] == i ? (real)1 : (real)-1;
+    for (int k = 0; k < L; k++) {
+      const real F = G[k + 1] - G[k];                              // into eI in layer k
+      const size_t o = (size_t)k * N + (F > 0 ? c2[1] : c2[0]);
+      dV[k] += sg * F; dT[k] += sg * F * T[o]; dS[k] += sg * F * S[o];
+    }
+  }
+  for (int k = 0; k < L; k++) {
+    const size_t a = (size_t)k * N + i;
+    const real V = h[a] * areaCell[i], Vn = V + dV[k];
+    hn[a] = Vn / areaCell[i]; M[a] = Vn;
+    Tn[a] = (V * T[a] + dT[k]) / Vn; Sn[a] = (V * S[a] + dS[k]) / Vn;
+  }
+}
+
 // Salt with the water the mixing moves between layers (wx as in Layers.exchange, applied before it; upwind, conserved).
 // Density classes (V2-6d, #169): layers k >= 1 each stand for a class of water, its density that of T_class[k] at S_ref
 // (Bk = b / g). Heating, cooling, freshening and mixing change a layer's density; in a layered ocean such a change is water

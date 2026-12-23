@@ -1865,3 +1865,6 @@ PRESETS['earth10hzvwkdls2rng'] = dict(PRESETS['earth10hzvwkdls2rn'], ocean=dict(
 # (#524, trials) and the ocean started from the cells' mean WOA23 columns
 for _nm in ('earth10hzj', 'earth10hzvwkdls2r', 'earth10hzvwkdls2rn', 'earth10hzvwkdls2wh30r', 'earth10hzvwkdls2wh30rn'):
     PRESETS[_nm + 'm'] = dict(PRESETS[_nm], ocean_init=woa_ocean_mean)
+# (#525, trials) the ocean's western boundary currents wide enough for the grid (munk), alone and with the eddies' bolus transport
+PRESETS['earth10hzvwkdls2rmk'] = dict(PRESETS['earth10hzvwkdls2rm'], ocean=dict(PRESETS['earth10hzvwkdls2rm']['ocean'], munk=1.0))
+PRESETS['earth10hzvwkdls2rmkg'] = dict(PRESETS['earth10hzvwkdls2rmk'], ocean=dict(PRESETS['earth10hzvwkdls2rmk']['ocean'], kappa_gm=1000.0))

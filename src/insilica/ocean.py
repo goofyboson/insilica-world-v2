@@ -34,7 +34,7 @@ OCEAN = dict(depth=4000.0, h_mixed=100.0, h_thermo=600.0, T_thermo=293.15, T_dee
              interface_stress=5.0e-4, thin=2.0, walls=(), sw_R=0.58, sw_z1=0.35, sw_z2=23.0, land_drag=1.0, bed=None, bed_min=50.0, shelf=50.0, h_layers=None,
              kappa_d=0.0, dwf=0.0, kappa_h=0.0, fw_local=0.0, eos_currents=0.0, interface_cd=0.0, ri_b=0.0, T_classes=None, classes_top=1.0, reach=0.0, h_ent=0.0, shelf_bed=0.0,
              ice_drift=0.0, ice_turn=25.0, ice_hmax=4.0, sw_up=0.0, det_class=0.0, S_classes=None, ek_depth=0.0,
-             zfix=None, kv=0.0, hml0=50.0, hml_min=10.0, regrid_mix=0.0, iso_T=None, iso_S=None, iso_top=1.0, fw_floor=10.0, kappa_gm=0.0, barriers=(), fine_n=0, remap_ppm=0.0, neutral=0.0)   # (V2-7c, #441) the hybrid ocean: the top layers' fixed thicknesses (m; None: off), the interior's
+             zfix=None, kv=0.0, hml0=50.0, hml_min=10.0, regrid_mix=0.0, iso_T=None, iso_S=None, iso_top=1.0, fw_floor=10.0, kappa_gm=0.0, barriers=(), fine_n=0, remap_ppm=0.0, neutral=0.0, munk=0.0)   # (V2-7c, #441) the hybrid ocean: the top layers' fixed thicknesses (m; None: off), the interior's
              # vertical diffusivity (m^2/s), the mixed layer's starting depth and its least (m)   # crossing the interior interfaces (V2-6d, #163: mixing m2/s, deep-water formation), mixing along the layers (#164, m2/s), fresh water with its volume (#165); sea-ice drift (V2-6e, #185: the wind's share, its turn in degrees, the thickness that stops convergence in m); all off
 
 
@@ -130,6 +130,13 @@ class Ocean:
         if nu4:
             lam = self.core.lap_max()
             assert nu4 * lam * lam * c['dt'] <= 1.0, 'ocean nu4 unstable at its step'
+        # (#525) the western boundary currents' width resolved: an ordinary viscosity A = munk beta (sqrt(3) d / pi)^3, the least with which
+        # the grid (spacing d) holds the Munk layer (Bryan, Manabe & Pacanowski 1975); 4.2e5 m^2/s at n = 4, as 4-degree oceans use
+        if c['munk'] > 0:
+            beta = float(np.max(np.abs(g.fV))) / math.sqrt(float(np.sum(g.areaCell)) / (4 * math.pi))
+            self.core.nu2 = c['munk'] * beta * (math.sqrt(3) * float(np.mean(g.de)) / math.pi) ** 3
+            lam = self.core.lap_max()
+            assert nu4 > 0 and (self.core.nu2 * lam + nu4 * lam * lam) * c['dt'] <= 1.0, 'ocean viscosity unstable at its step'
         self.tr = Transport(dg, layers=L, tracers=2)
         if state is None:
             # the thermocline water at T_thermo, no warmer than the surface above it nor colder than the abyss: started warm,

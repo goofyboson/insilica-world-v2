@@ -45,6 +45,7 @@ class Layers:
         self.dg, self.L = dg, layers
         self.real = dg.dtype.type
         self.grav, self.nu4, self.floor, self.div_damp, self.thin = grav, nu4, floor, div_damp, thin
+        self.nu2 = 0.0                              # (#525) an ordinary (del^2) lateral viscosity beside nu4, m^2/s; 0 off
         self.thin_wind = thin_wind
         # (V2-7, #253) air: where an edge's flux thickness is the thinner side's (shelf), the conservative forces there scaled by it over
         # the mean thickness the kinetic energy is measured with, so their work equals the energy the flux converts
@@ -221,6 +222,8 @@ class Layers:
         if self.nu4:
             self._lap(u, self.L1)
             self._lap(self.L1, self.L2)
+            if self.nu2:                                   # (#525) nu4 L2 - nu2 L1, carried and booked as one
+                self.L2 -= (self.nu2 / self.nu4) * self.L1
             self.nu4dt = self.nu4 * dt                     # the ∇⁴ loss is booked as heat with the crossings' (#81)
         self._stage(h, u, h, u, 1 / 3, dt, nfast, self.h1, self.u1, theta=theta)
         self._stage(self.h1, self.u1, h, u, 1 / 2, dt, nfast, self.h2, self.u2, theta=theta)

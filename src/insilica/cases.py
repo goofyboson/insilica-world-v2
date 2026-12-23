@@ -1821,3 +1821,5 @@ for _dp in (15, 20, 25, 30):
     PRESETS[f'earth10hzvwkdls2oh{_dp}'] = _hybup(PRESETS['earth10hzvwkdls2o'], _dp)
 PRESETS['earth10hzvwkdls2wh40'] = _hybup(PRESETS['earth10hzvwkdls2w'], 40)
 PRESETS['ridge_dls2wh30'] = _hybup(PRESETS['ridge_dls2w'], 30)
+# (#522, trial) and the grid's unresolved wind (n = 6 resolves 5.5 m/s over the tropical sea where n = 4 has 4.1): background gusts 3 m/s
+PRESETS['earth10hzvwkdls2wh30g'] = dict(PRESETS['earth10hzvwkdls2wh30'], air=dict(PRESETS['earth10hzvwkdls2wh30']['air'], physics=dict(PRESETS['earth10hzvwkdls2wh30']['air']['physics'], bulk_gust=3.0)))

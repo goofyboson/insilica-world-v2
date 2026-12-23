@@ -1826,3 +1826,7 @@ PRESETS['earth10hzvwkdls2wh30g'] = dict(PRESETS['earth10hzvwkdls2wh30'], air=dic
 # (#524, trials) the fixed ocean layers' regridding by piecewise parabolas (remap_ppm), its first-order remap's false mixing removed
 for _nm in ('earth10hzj', 'earth10hzvwkdls2', 'earth10hzvwkdls2wh30'):
     PRESETS[_nm + 'r'] = dict(PRESETS[_nm], ocean=dict(PRESETS[_nm]['ocean'], remap_ppm=1.0))
+# (#524, trials) and the eddies' stirring along the density surfaces (neutral)
+for _nm in ('earth10hzvwkdls2r', 'earth10hzvwkdls2wh30r'):
+    PRESETS[_nm + 'n'] = dict(PRESETS[_nm], ocean=dict(PRESETS[_nm]['ocean'], neutral=1.0))
+PRESETS['earth10hzvwkdls2rng'] = dict(PRESETS['earth10hzvwkdls2rn'], ocean=dict(PRESETS['earth10hzvwkdls2rn']['ocean'], kappa_gm=1000.0))   # (#524, trial) and #515's bolus transport, its usual partner

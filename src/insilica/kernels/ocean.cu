@@ -282,6 +282,86 @@ extern "C" __global__ void ocn_diffuse(int N, int L, const real* h, const real* 
   }
 }
 
+// (V2-7c, #524) The eddies' stirring along density surfaces instead of along the layers (Redi 1982; the neutral diffusion of Shao et al. 2020,
+// MOM6): the fixed layers lie level across the ocean's sloping density surfaces, and mixing along them carries heat across density (the
+// Veronis effect: 0.18 of 0.25 PW at 55S). Each edge's two columns get their density at the layers' interfaces (T, S linear between layer middles,
+// density made monotone); the interfaces' densities of both, merged, cut the columns into sublayers of equal density, and each exchanges heat and
+// salt at kappa on the harmonic mean of its two thicknesses, only down the layers' own difference too. Within both columns' mixed layers the
+// eddies stir along the surface: the layers' own mixing as in ocn_diffuse. Always worked from cell eI's side: exactly conserved.
+extern "C" __global__ void ocn_neutral(int N, int L, const real* h, const real* T, const real* S, real* Tn, real* Sn, const int* cellEdge,
+                                       const int* eI, const int* eJ, const real* le, const real* de, const real* areaCell,
+                                       const real* wall, const real* hml, real grav, real alpha, real alpha2, real beta, real kappa, real dt) {
+  LOOP1(i, N)
+  const Eos eq = {grav, alpha, alpha2, beta};
+  real fT[LMAX], fS[LMAX];
+  for (int k = 0; k < L; k++) fT[k] = fS[k] = 0;
+  for (int m = 0; m < 6; m++) {
+    const int e = cellEdge[i * 6 + m];
+    if (e < 0) break;
+    if (wall && wall[e] == 0) continue;
+    const int c2[2] = {eI[e], eJ[e]};
+    const int me = c2[0] == i ? 0 : 1;
+    const real c = kappa * le[e] / de[e] * dt;
+    real hh[2][LMAX], TT[2][LMAX], SS[2][LMAX], Te[2][LMAX + 1], Se[2][LMAX + 1], re[2][LMAX + 1];
+    int k0[2];
+    for (int s = 0; s < 2; s++) {
+      real z = 0; k0[s] = -1;
+      for (int k = 0; k < L; k++) {
+        const size_t o = (size_t)k * N + c2[s];
+        hh[s][k] = h[o]; TT[s][k] = T[o]; SS[s][k] = S[o];
+        if (k0[s] < 0 && k > 0 && z + (real)0.5 * h[o] > hml[c2[s]]) k0[s] = k;
+        z += h[o];
+      }
+      if (k0[s] < 0) k0[s] = L;
+      Te[s][0] = TT[s][0]; Se[s][0] = SS[s][0]; Te[s][L] = TT[s][L - 1]; Se[s][L] = SS[s][L - 1];
+      for (int k = 1; k < L; k++) {
+        const real w = hh[s][k - 1] / (hh[s][k - 1] + hh[s][k]);
+        Te[s][k] = TT[s][k - 1] + w * (TT[s][k] - TT[s][k - 1]); Se[s][k] = SS[s][k - 1] + w * (SS[s][k] - SS[s][k - 1]);
+      }
+      for (int k = 0; k <= L; k++) { re[s][k] = -buoy(Te[s][k], Se[s][k], eq); if (k > 0) re[s][k] = fmax(re[s][k], re[s][k - 1]); }
+    }
+    const int kt = k0[0] < k0[1] ? k0[0] : k0[1];
+    for (int k = 0; k < kt; k++) {
+      const real q = (me == 0 ? c : -c) * fmin(hh[0][k], hh[1][k]);
+      fT[k] += q * (TT[1][k] - TT[0][k]); fS[k] += q * (SS[1][k] - SS[0][k]);
+    }
+    int k[2] = {k0[0], k0[1]};
+    if (k[0] >= L || k[1] >= L) continue;
+    real x[2] = {0, 0}, r = fmax(re[0][k[0]], re[1][k[1]]);
+    // bring each column to the first density both have
+    for (int s = 0; s < 2; s++) {
+      while (k[s] < L && re[s][k[s] + 1] <= r && re[s][k[s]] < r) k[s]++;
+      if (k[s] < L && r > re[s][k[s]]) x[s] = (r - re[s][k[s]]) / (re[s][k[s] + 1] - re[s][k[s]]);
+    }
+    while (k[0] < L && k[1] < L) {
+      const real r2 = fmin(re[0][k[0] + 1], re[1][k[1] + 1]);
+      real y[2], t[2], q[2], d[2];
+      for (int s = 0; s < 2; s++) {
+        const int j = k[s]; const real a = re[s][j], b = re[s][j + 1];
+        y[s] = r2 >= b ? (real)1 : fmin((real)1, fmax(x[s], (r2 - a) / (b - a)));
+        const real xm = (real)0.5 * (x[s] + y[s]);
+        t[s] = Te[s][j] + xm * (Te[s][j + 1] - Te[s][j]); q[s] = Se[s][j] + xm * (Se[s][j + 1] - Se[s][j]);
+        d[s] = hh[s][j] * (y[s] - x[s]);
+      }
+      if (d[0] > 0 && d[1] > 0) {
+        const real g = c * 2 * d[0] * d[1] / (d[0] + d[1]), sg = me == 0 ? (real)1 : (real)-1;
+        const real dT = t[1] - t[0], dS = q[1] - q[0];
+        if (dT * (TT[1][k[1]] - TT[0][k[0]]) > 0) fT[k[me]] += sg * g * dT;
+        if (dS * (SS[1][k[1]] - SS[0][k[0]]) > 0) fS[k[me]] += sg * g * dS;
+      }
+      const bool n0 = y[0] >= (real)1, n1 = y[1] >= (real)1;
+      x[0] = y[0]; x[1] = y[1];
+      if (n0) { k[0]++; x[0] = 0; }
+      if (n1) { k[1]++; x[1] = 0; }
+      if (!n0 && !n1) break;
+    }
+  }
+  for (int k = 0; k < L; k++) {
+    const size_t o = (size_t)k * N + i;
+    Tn[o] = T[o] + fT[k] / (h[o] * areaCell[i]); Sn[o] = S[o] + fS[k] / (h[o] * areaCell[i]);
+  }
+}
+
 // (V2-7c, #515) The mesoscale eddies' bolus transport (Gent & McWilliams 1990): a ~480 km cell resolves none of the baroclinic eddies
 // that flatten the ocean's density surfaces, so every coarse ocean model parameterizes them; in a layered ocean the parameterization is
 // the diffusion of the interior interfaces' depths, de/dt = div(kappa_gm grad e) (Gent, Willebrand, McDougall & McWilliams 1995), the

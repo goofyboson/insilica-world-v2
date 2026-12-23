@@ -692,6 +692,67 @@ extern "C" __global__ void ocn_regrid(int N, int L, int K, const real* h, const 
   }
 }
 
+// (V2-7c, #524) The regridding's heat and salt by the piecewise parabolic method (Colella & Woodward 1984; as HYCOM's and MOM6's ALE remapping,
+// White & Adcroft 2008): each layer a parabola through fourth-order edge values on the layers' own thicknesses, limited monotone, the top and
+// bottom layers uniform; wx (m, up across the base of layer k) carries the profile's integral between the interface's old and new depth. The
+// first-order remap (each layer uniform) mixed the thermocline at 2e-4 m^2/s at 225 m, 20 times kv. Conservative by its fluxes; T, S kept.
+__device__ real ppm_part(real h, real q, real l, real r, real x) {     // the content of a layer's top fraction x
+  const real a6 = (real)6 * (q - (real)0.5 * (l + r));
+  return h * x * (l + x * ((real)0.5 * (r - l + a6) - x * a6 / (real)3));
+}
+__device__ void ppm_col(int N, int L, int i, const real* wx, const real* h, const real* q, real* out) {
+  real hk[LMAX], a[LMAX], d[LMAX], e[LMAX], l[LMAX], r[LMAX], J[LMAX];
+  for (int k = 0; k < L; k++) { hk[k] = h[(size_t)k * N + i]; a[k] = q[(size_t)k * N + i]; d[k] = 0; }
+  for (int k = 1; k < L - 1; k++) {
+    const real up = a[k] - a[k - 1], dn = a[k + 1] - a[k];
+    if (!(up * dn > 0)) continue;
+    const real c = hk[k] / (hk[k - 1] + hk[k] + hk[k + 1]) * ((2 * hk[k - 1] + hk[k]) / (hk[k + 1] + hk[k]) * dn + (hk[k] + 2 * hk[k + 1]) / (hk[k - 1] + hk[k]) * up);
+    d[k] = copysign(fmin(fabs(c), 2 * fmin(fabs(up), fabs(dn))), c);
+  }
+  for (int k = 0; k < L - 1; k++) {                                     // e[k]: the value at the base of layer k
+    const real h1 = hk[k], h2 = hk[k + 1], da = a[k + 1] - a[k];
+    e[k] = a[k] + h1 / (h1 + h2) * da;
+    if (k == 0 || k == L - 2) continue;
+    const real h0 = hk[k - 1], h3 = hk[k + 2], za = (h0 + h1) / (2 * h1 + h2), zb = (h3 + h2) / (2 * h2 + h1);
+    e[k] += (2 * h2 * h1 / (h1 + h2) * (za - zb) * da - h1 * za * d[k + 1] + h2 * zb * d[k]) / (h0 + h1 + h2 + h3);
+  }
+  for (int k = 0; k < L; k++) {
+    l[k] = r[k] = a[k];
+    if (k == 0 || k == L - 1) continue;
+    real p = e[k - 1], s = e[k];
+    if (!((s - a[k]) * (a[k] - p) > 0)) continue;
+    const real w = s - p, m = w * (a[k] - (real)0.5 * (p + s)), v = w * w / (real)6;
+    if (m > v) p = 3 * a[k] - 2 * s; else if (m < -v) s = 3 * a[k] - 2 * p;
+    l[k] = p; r[k] = s;
+  }
+  for (int k = 0; k < L - 1; k++) {
+    real F = wx[(size_t)k * N + i]; J[k] = 0;
+    if (F > 0) {
+      for (int j = k + 1; j < L && F > 0; j++) {
+        const real t = fmin(F, hk[j]);
+        J[k] += t < hk[j] ? ppm_part(hk[j], a[j], l[j], r[j], t / hk[j]) : hk[j] * a[j];
+        F -= t;
+      }
+    } else if (F < 0) {
+      F = -F;
+      for (int j = k; j >= 0 && F > 0; j--) {
+        const real t = fmin(F, hk[j]);
+        J[k] -= t < hk[j] ? ppm_part(hk[j], a[j], r[j], l[j], t / hk[j]) : hk[j] * a[j];   // (from the base up: the parabola mirrored)
+        F -= t;
+      }
+    }
+  }
+  for (int k = 0; k < L; k++) {
+    const real wd = k < L - 1 ? wx[(size_t)k * N + i] : (real)0, wu = k > 0 ? wx[(size_t)(k - 1) * N + i] : (real)0;
+    out[(size_t)k * N + i] = (hk[k] * a[k] + (k < L - 1 ? J[k] : (real)0) - (k > 0 ? J[k - 1] : (real)0)) / (hk[k] + wd - wu);
+  }
+}
+extern "C" __global__ void ocn_remap(int N, int L, const real* wx, const real* h, const real* T, const real* S, real* Tn, real* Sn) {
+  LOOP1(i, N)
+  ppm_col(N, L, i, wx, h, T, Tn);
+  ppm_col(N, L, i, wx, h, S, Sn);
+}
+
 // The block's heat capacity for the air's surface physics (rho c_w times its thickness); land's stays (as ocn_cap).
 extern "C" __global__ void ocn_hcap(int N, int L, const real* h, const real* hml, real rho_cw, real* cap, const real* land, real c_land) {
   LOOP1(i, N)

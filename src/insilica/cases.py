@@ -1438,7 +1438,7 @@ PRESETS['earth10hzr'] = dict(PRESETS['earth10hzd'],
 PRESETS['earth10hzdo'] = _fine_theta(PRESETS['earth10hzd'], HO_STARS)
 
 
-def woa_ocean_ice(w, north=(45.0, 3.0, 1.0, 0.0, 2.0), south=(-60.0, -1.5, 0.6), snow=None, cold=None):
+def woa_ocean_ice(w, north=(45.0, 3.0, 1.0, 0.0, 2.0), south=(-60.0, -1.5, 0.6), snow=None, cold=None, mean_columns=False):
     """(#470) woa_ocean, and the sea ice of the March equinox the run starts at: where WOA23's annual surface water is colder than a threshold
     poleward of a latitude, ice of a thickness (m): the north poleward of 45N under 3 C 1 m, under 0 C 2 m (13.3 Mkm2 at n = 4; NSIDC's March
     ~15), the south poleward of 60S under -1.5 C 0.6 m (3.8 Mkm2; NSIDC's March ~3). Started ice-free at the equinox, the Arctic spent its first summer open and its autumn cooling mixed the
@@ -1446,7 +1446,7 @@ def woa_ocean_ice(w, north=(45.0, 3.0, 1.0, 0.0, 2.0), south=(-60.0, -1.5, 0.6),
     import cupy as cp
     import h5py
     from .grid import CACHE_DIR
-    woa_ocean(w)
+    woa_ocean(w, mean_columns=mean_columns)
     ft = h5py.File(CACHE_DIR / 'woa23' / 'woa23_decav91C0_t00_01.nc', 'r')
     T0 = ft['t_an'][0, 0].astype(float); T0[T0 > 1e3] = np.nan
     la, lo = np.radians(ft['lat'][:]), np.radians(ft['lon'][:]); LA, LO = np.meshgrid(la, lo, indexing='ij'); ok = np.isfinite(T0)
@@ -1454,7 +1454,7 @@ def woa_ocean_ice(w, north=(45.0, 3.0, 1.0, 0.0, 2.0), south=(-60.0, -1.5, 0.6),
     g = w.grid
     xyz = np.stack([np.cos(g.lat) * np.cos(g.lon), np.cos(g.lat) * np.sin(g.lon), np.sin(g.lat)], 1)
     near = np.concatenate([cp.asnumpy(cp.argmax(cp.asarray(xyz[a:a + 2048]) @ cp.asarray(pts).T, axis=1)) for a in range(0, g.N, 2048)])
-    sst = T0[ok][near]; lat = np.degrees(g.lat); sea = w.land.get() < 0.5 if w.land is not None else np.ones(g.N, bool)
+    sst = w.sea.T[0].get() - 273.15 if mean_columns else T0[ok][near]; lat = np.degrees(g.lat); sea = w.land.get() < 0.5 if w.land is not None else np.ones(g.N, bool)
     th = np.zeros(g.N)
     th[sea & (lat > north[0]) & (sst < north[1])] = north[2]
     th[sea & (lat > north[0]) & (sst < north[3])] = north[4]
@@ -1876,3 +1876,8 @@ PRESETS['earth10hzvwkdls2wh30rmkb'] = dict(PRESETS['earth10hzvwkdls2wh30rmb'], o
 # (#526, trials) and the mesoscale eddies through the whole column: the bolus transport by the density surfaces' slope (gm_full), stirring along them (neutral)
 for _nm in ('earth10hzvwkdls2rmkb', 'earth10hzvwkdls2wh30rmkb'):
     PRESETS[_nm + 'e'] = dict(PRESETS[_nm], ocean=dict(PRESETS[_nm]['ocean'], kappa_gm=1000.0, gm_full=1.0, neutral=1.0))
+# (#526, trials) and #470's sea ice over the mended ocean: March's ice and its snow at the start, the sea freezing at seawater's point, the ice darkening only near melting
+for _nm in ('earth10hzvwkdls2rmkbe', 'earth10hzvwkdls2wh30rmkbe'):
+    _ph = PRESETS[_nm]['air']['physics']
+    PRESETS[_nm + 'i'] = dict(PRESETS[_nm], ocean_init=lambda w: woa_ocean_ice(w, snow=(100.0, 30.0), cold=(271.35, 50.0), mean_columns=True),
+                              air=dict(PRESETS[_nm]['air'], physics=dict(_ph, sea_snow=1.0, air_defs=list(_ph['air_defs']) + ['-DTFSEA=271.35', '-DICERAMP=1.0'])))

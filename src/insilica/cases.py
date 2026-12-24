@@ -1895,6 +1895,9 @@ for _nm in ('earth10hzjo', 'earth10hzvwk05o', 'earth10hzvwkdls2rmkbest'):
 # (#535, #536, trials) and the cloud water's sources and rain-out solved together over the step, the falling rain collecting cloud droplets
 for _nm in ('earth10hzvwk05ou', 'ridge_k05u'):
     PRESETS[_nm + 'q'] = _rv(_nm, phy=dict(air_defs=list(PRESETS[_nm]['air']['physics']['air_defs']) + ['-DCLINT', '-DACCR=100']))
+# (#537, trials) and the Bergeron-Findeisen process in supercooled cloud, the rain-out's base rate refitted to CERES' global cloud effect
+for _nm in ('earth10hzvwk05ouq', 'ridge_k05uq'):
+    PRESETS[_nm + 'b'] = _rv(_nm, phy=dict(air_defs=list(PRESETS[_nm]['air']['physics']['air_defs']) + ['-DBERGF=0.5'], c_auto=8.5e-4))
 # (#529, trials) and the cloud droplets' radius from their water and number (#421's re_nd; Martin et al. 1994), 100 / 300 per cm^3 over sea / land, not 10 um everywhere
 for _nm in ('earth10hzvwkdls2rmkbest', 'earth10hzvwkdls2wh30rmkbest', 'earth10hzjo'):
     _ph = PRESETS[_nm]['air']['physics']

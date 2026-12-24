@@ -1882,6 +1882,8 @@ for _nm in ('earth10hzvwkdls2rmkbe', 'earth10hzvwkdls2wh30rmkbe'):
 # (#528, trials) and the moving layers at least 50 m (the solver's thin-layer limit, `shelf`) over deep water
 for _nm in ('earth10hzvwkdls2rmkbes', 'earth10hzvwkdls2wh30rmkbes'):
     PRESETS[_nm + 't'] = dict(PRESETS[_nm], ocean=dict(PRESETS[_nm]['ocean'], move_min=50.0))
+# (#528, trial) the tests' Earth (earth10hzj) over the ocean with every fix of #524-#528
+PRESETS['earth10hzjo'] = dict(PRESETS['earth10hzj'], ocean_init=woa_ocean_mean, ocean=dict(PRESETS['earth10hzvwkdls2rmkbest']['ocean']))
 # (#526, trials) and #470's sea ice over the mended ocean: March's ice and its snow at the start, the sea freezing at seawater's point, the ice darkening only near melting
 for _nm in ('earth10hzvwkdls2rmkbe', 'earth10hzvwkdls2wh30rmkbe'):
     _ph = PRESETS[_nm]['air']['physics']

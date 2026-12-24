@@ -3842,7 +3842,20 @@ extern "C" __global__ void sw_column(int N, int L_in, const real* par, int NG, c
     sfh[s] = R_(9); sr[s] = R_(12); sh[s] = dtau ? (fast)dtau[i] * (fast)R_(13) : (fast)R_(13); scia[s] = R_(14);   // (#239: the dust's)
     const bool cs = R_(10) > 0 && cloudo;                    // the layer's cloud sub-level (lw_setup's)
     sfc[s] = cs ? (fast)cloudo[(size_t)k * N + i] : (fast)0;
+#ifdef SWFSD
+    // (#530) the unevenness by the cloud's cover: overcast stratus is far more even than broken cumulus. The water's fractional standard deviation f
+    // of Boutle, Abel, Hill & Morcrette (2014) from the cover C and the cell's width x (km; SWFSD the planet's area, km^2), the depth scaled by a
+    // lognormal's exp(mean log) / mean, 1 / sqrt(1 + f^2) (Cahalan et al. 1994's effective thickness): ~0.94 overcast, ~0.66 scattered, not 0.7
+    fast ih = (fast)inhom;
+    if (cs && sfc[s] > 0) {
+      const fast C = fminf(sfc[s], (fast)1), xC = sqrtf((fast)SWFSD / (fast)N) * C;
+      const fast fs = (C < (fast)0.999 ? (fast)0.45 - (fast)0.25 * C : (fast)0.11) * cbrtf(xC) * powf(powf((fast)0.06 * xC, (fast)1.5) + 1, (fast)-0.17);
+      ih = 1 / sqrtf(1 + fs * fs);
+    }
+    stc[s] = cs ? (fast)(ih * cloudo[(size_t)(2 * L + 3 + k) * N + i]) : (fast)0;
+#else
     stc[s] = cs ? (fast)(inhom * cloudo[(size_t)(2 * L + 3 + k) * N + i]) : (fast)0;   // uneven within the cell (#111)
+#endif
     sli[s] = cs && cssa_i ? (fast)cloudo[(size_t)(3 * L + 3 + k) * N + i] : (fast)1;     // (ice_sw, #154: the liquid's share of its depth)
     #undef R_
   }

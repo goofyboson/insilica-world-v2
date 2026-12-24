@@ -1886,6 +1886,10 @@ for _nm in ('earth10hzvwkdls2rmkbes', 'earth10hzvwkdls2wh30rmkbes'):
 PRESETS['earth10hzjo'] = dict(PRESETS['earth10hzj'], ocean_init=woa_ocean_mean, ocean=dict(PRESETS['earth10hzvwkdls2rmkbest']['ocean']))
 # (#529, trial) #512's combination (momentum-conserving wind_cap 2, the lid on the eddies only, the Kelvin waves re-fitted; RIDGE passes with it) over the mended ocean
 PRESETS['earth10hzvwk05o'] = dict(PRESETS['earth10hzvwk05'], ocean_init=woa_ocean_mean, ocean=dict(PRESETS['earth10hzjo']['ocean']))
+# (#530, trials) the shortwave's cloud unevenness by the cloud's cover (Boutle et al. 2014; SWFSD the Earth's area in km^2)
+for _nm in ('earth10hzjo', 'earth10hzvwk05o', 'earth10hzvwkdls2rmkbest'):
+    _ph = PRESETS[_nm]['air']['physics']
+    PRESETS[_nm + 'u'] = dict(PRESETS[_nm], air=dict(PRESETS[_nm]['air'], physics=dict(_ph, air_defs=list(_ph['air_defs']) + ['-DSWFSD=5.101e8'])))
 # (#529, trials) and the cloud droplets' radius from their water and number (#421's re_nd; Martin et al. 1994), 100 / 300 per cm^3 over sea / land, not 10 um everywhere
 for _nm in ('earth10hzvwkdls2rmkbest', 'earth10hzvwkdls2wh30rmkbest', 'earth10hzjo'):
     _ph = PRESETS[_nm]['air']['physics']

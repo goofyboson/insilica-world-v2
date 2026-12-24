@@ -1884,6 +1884,10 @@ for _nm in ('earth10hzvwkdls2rmkbes', 'earth10hzvwkdls2wh30rmkbes'):
     PRESETS[_nm + 't'] = dict(PRESETS[_nm], ocean=dict(PRESETS[_nm]['ocean'], move_min=50.0))
 # (#528, trial) the tests' Earth (earth10hzj) over the ocean with every fix of #524-#528
 PRESETS['earth10hzjo'] = dict(PRESETS['earth10hzj'], ocean_init=woa_ocean_mean, ocean=dict(PRESETS['earth10hzvwkdls2rmkbest']['ocean']))
+# (#529, trials) and the cloud droplets' radius from their water and number (#421's re_nd; Martin et al. 1994), 100 / 300 per cm^3 over sea / land, not 10 um everywhere
+for _nm in ('earth10hzvwkdls2rmkbest', 'earth10hzvwkdls2wh30rmkbest', 'earth10hzjo'):
+    _ph = PRESETS[_nm]['air']['physics']
+    PRESETS[_nm + 'd'] = dict(PRESETS[_nm], air=dict(PRESETS[_nm]['air'], physics=dict(_ph, re_nd=100.0, re_ndl=300.0)))
 # (#526, trials) and #470's sea ice over the mended ocean: March's ice and its snow at the start, the sea freezing at seawater's point, the ice darkening only near melting
 for _nm in ('earth10hzvwkdls2rmkbe', 'earth10hzvwkdls2wh30rmkbe'):
     _ph = PRESETS[_nm]['air']['physics']

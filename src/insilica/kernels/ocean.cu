@@ -824,7 +824,7 @@ __device__ __forceinline__ int hy_block(int N, int L, int i, const real* h, real
 
 // Regrid (every ocean step, after the layers moved): wx (L-1 rows, m, positive up) restoring the fixed layers' thicknesses, the water
 // taken from or given to the first moving layer, and through it from the next when it would fall below its floor.
-extern "C" __global__ void ocn_regrid(int N, int L, int K, const real* h, const real* zfix, real hmin, const real* land, real* wx) {
+extern "C" __global__ void ocn_regrid(int N, int L, int K, const real* h, const real* zfix, real hmin, const real* land, real* wx, real zmin) {
   LOOP1(i, N)
   for (int k = 0; k < L - 1; k++) wx[(size_t)k * N + i] = 0;
   if (land && land[i] > (real)0.5) return;
@@ -844,6 +844,24 @@ extern "C" __global__ void ocn_regrid(int N, int L, int K, const real* h, const 
     if (avail >= F) break;
     F -= fmax(avail, (real)0);
     wx[(size_t)k * N + i] = F;
+  }
+  // (#528) a moving layer keeps at least zmin over deep water, filled from the ones below (each down to its floor), as HYCOM's hybrid layers (Bleck 2002):
+  // in weakly stratified seas they thinned to a few metres beside cells where they held 150 m, away from the floor's handling (#174), and ran away
+  if (zmin > 0) {
+    real hn[LMAX];
+    for (int k = 0; k < L; k++) hn[k] = h[(size_t)k * N + i] + (k < L - 1 ? wx[(size_t)k * N + i] : (real)0) - (k > 0 ? wx[(size_t)(k - 1) * N + i] : (real)0);
+    for (int k = K; k < L - 1; k++) {
+      real av = 0;
+      for (int m = k + 1; m < L; m++) av += fmax((real)0, hn[m] - hmin);
+      real r = fmin(zmin - hn[k], av);
+      if (!(r > 0)) continue;
+      hn[k] += r;
+      for (int m = k + 1; m < L && r > 0; m++) {
+        wx[(size_t)(m - 1) * N + i] += r;
+        const real t = fmin(r, fmax((real)0, hn[m] - hmin));
+        hn[m] -= t; r -= t;
+      }
+    }
   }
 }
 

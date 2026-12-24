@@ -1879,6 +1879,9 @@ for _nm in ('earth10hzvwkdls2rmkb', 'earth10hzvwkdls2wh30rmkb'):
 # (#527, trials) and the mixed layer's base inside a layer: only newly entrained water mixed (ml_sub)
 for _nm in ('earth10hzvwkdls2rmkbe', 'earth10hzvwkdls2wh30rmkbe'):
     PRESETS[_nm + 's'] = dict(PRESETS[_nm], ocean=dict(PRESETS[_nm]['ocean'], ml_sub=1.0))
+# (#528, trials) and the moving layers at least 50 m (the solver's thin-layer limit, `shelf`) over deep water
+for _nm in ('earth10hzvwkdls2rmkbes', 'earth10hzvwkdls2wh30rmkbes'):
+    PRESETS[_nm + 't'] = dict(PRESETS[_nm], ocean=dict(PRESETS[_nm]['ocean'], move_min=50.0))
 # (#526, trials) and #470's sea ice over the mended ocean: March's ice and its snow at the start, the sea freezing at seawater's point, the ice darkening only near melting
 for _nm in ('earth10hzvwkdls2rmkbe', 'earth10hzvwkdls2wh30rmkbe'):
     _ph = PRESETS[_nm]['air']['physics']

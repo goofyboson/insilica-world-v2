@@ -1903,6 +1903,9 @@ PRESETS['earth10hzvwk05ouqc'] = _rv('earth10hzvwk05ouqb', phy=dict(c_auto=7.5e-4
 # (#538, trials) and the decks' own engine, Lock's mixing driven by the cloud top's cooling, by the cloud's cover (#354, #500's sc_cloud 2)
 PRESETS['earth10hzvwk05ouqcl'] = _rv('earth10hzvwk05ouqc', hyb=dict(sc=1.0, ent=0.23, sc_cloud=2))
 PRESETS['ridge_k05uqcl'] = _rv('ridge_k05uqb', hyb=dict(sc=1.0, ent=0.23, sc_cloud=2), phy=dict(c_auto=7.5e-4))
+# (#538, trials) and Slingo (1989)'s absorption by the drops, the rain-out's base rate set again to the absorbed sunlight
+for _nm in ('earth10hzvwk05ouqcl', 'ridge_k05uqcl'):
+    PRESETS[_nm + 's'] = _rv(_nm, phy=dict(air_defs=list(PRESETS[_nm]['air']['physics']['air_defs']) + ['-DSLINGO'], c_auto=6.5e-4))
 # (#529, trials) and the cloud droplets' radius from their water and number (#421's re_nd; Martin et al. 1994), 100 / 300 per cm^3 over sea / land, not 10 um everywhere
 for _nm in ('earth10hzvwkdls2rmkbest', 'earth10hzvwkdls2wh30rmkbest', 'earth10hzjo'):
     _ph = PRESETS[_nm]['air']['physics']

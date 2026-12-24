@@ -153,6 +153,22 @@ EC92_F = (5.851e-04, 5.665e-04, 7.204e-04, 7.463e-04, 1.076e-04)
 BAND_TOP = (2600, 4000, 5250, 7700, 9350, 12850, 16000, 29000, 38000, 50000)     # cm-1, tools/make_swtables.BANDS
 
 
+# (#538) the drops' own fit in place of CLOUD_SSA's estimates (-DSLINGO, off): Slingo (1989), 1 - ssa = c + d r_e (um), in four bands (cm-1 here: 0.25-0.69,
+# 0.69-1.19, 1.19-2.38, 2.38 um and beyond), coefficients as CAM's slingo.F90 prints them; a band of ours across an edge takes both by its share
+SLINGO_C, SLINGO_D = (-5.62e-8, -6.94e-6, 4.64e-4, 0.201), (1.63e-7, 2.35e-5, 1.24e-3, 7.56e-3)
+SLINGO_EDGE = (50000.0, 1e4 / 0.69, 1e4 / 1.19, 1e4 / 2.38, 0.0)
+
+
+def drop_ssa(re_um):
+    """Per band the single-scattering albedo of drops of effective radius re_um (Slingo 1989, valid 4.2-16.6 um)."""
+    r, out, lo = min(max(re_um, 4.2), 16.6), [], 2000.0
+    for hi in BAND_TOP:
+        part = [max(0.0, min(hi, SLINGO_EDGE[j]) - max(lo, SLINGO_EDGE[j + 1])) / (hi - lo) for j in range(4)]
+        out.append(1 - max(1e-6, sum(x * (c + d * r) for x, c, d in zip(part, SLINGO_C, SLINGO_D))))
+        lo = float(hi)
+    return out
+
+
 def ice_optics(re_um):
     """Per band (ssa, g) of ice clouds of effective radius re_um (Ebert & Curry 1992)."""
     out = []
@@ -171,7 +187,7 @@ class Shortwave:
         self.NC, self.NP, self.NT, self.NG = self.logk.shape
         f32 = lambda a: cp.asarray(np.asarray(a, np.float32))
         self.sun, self.ray, self.hzf = f32(t['sun'] / t['sun'].sum()), f32(t['ray']), f32(t['haze'])
-        self.cssa = f32(np.repeat(CLOUD_SSA, t['ng']))
+        self.cssa = f32(np.repeat(drop_ssa(10.0) if '-DSLINGO' in defs else CLOUD_SSA, t['ng']))    # (10 um, the clouds' drops everywhere)
         self.cssa_i = self.g_i = None                              # (ice_sw, #154: the ice clouds' own optics; None: the drops')
         if ice_re is not None:
             io = ice_optics(ice_re * 1e6)

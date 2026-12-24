@@ -2013,6 +2013,14 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
   real R = 0, Rk[2] = {0, 0}, Rc = 0;            // Rk: condensation in the layers above the bottom, in the bottom
   real S = 0;                                    // (ice_air, #134: what of R falls as snow)
   const bool icy = P.ice_air > 0;
+#ifdef CLINT
+  // (#535) the cloud water's sources and its rain-out solved together over the step, dl/dt = S - D l, l1 = l0 e^-x + S dt (1 - e^-x) / x, x = D dt
+  // (Tiedtke 1993, the IFS's exact integration), D at the step's mean content. Added in one lump and then rained out for a whole step, the
+  // statistics' condensate left x / (e^x - 1) of its steady content: 54% at 1800 s, 74% at 900 s, so a finer grid's shorter step made brighter
+  // clouds (-6 W/m^2 at half the step). Pass 1 after the convection takes what it and the mixing brought since the first
+  real cl1_[LMAX], sr_[LMAX];
+  auto rainout = [&](const int pass) {
+#endif
   if (cloudy) {
     // cloud water forms and erodes; liquid turns to rain (Sundqvist 1989), ice falls out; rain evaporates in the clear air it falls through.
     // ice_air (V2-6c, #134): the cloud's water counts as liquid (supercooled, as it can be to -40 C) until it falls: the ice that falls out
@@ -2022,7 +2030,13 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
     real fa = 0, psf = 0;                        // (revap: the rain's area, the largest cover it fell from; the surface pressure)
     for (int k = 0; k < L; k++) psf += P.grav * mu[k];
     for (int k = 0; k < L; k++) {
+#ifdef CLINT
+      if (k == 0 && !pass) for (int j = 0; j < L; j++) sr_[j] = 0;
+      const real dl = pass ? (real)0 : cloud_adjust(k, mu, th, q, cl, pib, dt, P, gx);
+      if (pass) sr_[k] = fmax((real)0, cl[k] - cl1_[k] / mu[k]); else sr_[k] = fmin(cl[k], sr_[k] + fmax(dl, (real)0));
+#else
       const real dl = cloud_adjust(k, mu, th, q, cl, pib, dt, P, gx);
+#endif
       dth[k] += P.Lv * dl / pib[k];
       dlat[k] += P.Lv * dl / pib[k];
       dgl[k] += P.Lv * mu[k] * dl / dt;
@@ -2052,10 +2066,30 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
       // N ~70) drizzled 1.1-1.3 mm/day under it, its latent heat warming the boundary layer ~35 W/m2, where the LES and the flight had none
       const real rl_ = P.kk_auto > 0 ? (real)1350 * pow(fmax(inc, (real)0), (real)1.47) * pow(P.kk_auto, (real)-1.79) : P.c_auto * OMEXP(r * r);
       const real rate = liq[k] * rl_ + (1 - liq[k]) * vi / depth;
+#ifdef CLINT
+      real rate_ = rate, loss = 0;
+      for (int it = 0; it < 4; it++) {
+        const real x = rate_ * dt, e1 = OMEXP(x), ph = x > (real)1e-6 ? e1 / x : (real)1, c0 = cl[k] - sr_[k];
+        loss = pass ? sr_[k] * (1 - ph) : c0 * e1 + sr_[k] * (1 - ph);
+        if (it == 3 || !(cl[k] > 0)) break;
+        // the mean content over the step, and the rate at it (the cover follows the water as cover_of's does)
+        const real cm = pass ? c0 + (real)0.5 * sr_[k] * (1 + ph) * (real)0.5 : c0 * ph + sr_[k] * (x > (real)1e-3 ? (1 - ph) / x : (real)0.5);
+        const real fm = fmin((real)1, fmax(f * fmin((real)1, cm / cl[k]), cover_of(cm, mu[k], liq[k], P, qs)));
+        const real im = fm > (real)1e-6 ? cm / fm * fmax((real)1, mu[k] / P.mu_cloud) : (real)0, rm = im / P.q_auto;
+        const real rlm = P.kk_auto > 0 ? (real)1350 * pow(fmax(im, (real)0), (real)1.47) * pow(P.kk_auto, (real)-1.79) : P.c_auto * OMEXP(rm * rm);
+        rate_ = liq[k] * rlm + (1 - liq[k]) * vi / depth;
+      }
+      cl[k] -= loss;
+#define rate rate_
+#else
       real loss = cl[k] * OMEXP(rate * dt);
       cl[k] -= loss;
+#endif
       const real fz = rate > 0 ? fmin((real)1, (1 - liq[k]) * vi / depth / rate) : (real)0;
       real dz = loss * fz;
+#ifdef CLINT
+#undef rate
+#endif
 #ifdef VAPDIAG
       // (diagnostics: per layer, kg/m^2 this tick: cloud formed, eroded, rained or fallen out (before settling); the condensate the statistics
       // allow; the cover)
@@ -2069,6 +2103,9 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
       if (P.ice_settle > 0 && k < L - 1 && f > (real)1e-6 && dz > 0) {
         const real ds = dz * fmin((real)1, fc[k + 1] / f);
         cl[k + 1] += mu[k] * ds / mu[k + 1];
+#ifdef CLINT
+        if (pass) cl1_[k + 1] = fmin(cl1_[k + 1], cl[k + 1] * mu[k + 1] - mu[k] * ds); else sr_[k + 1] += mu[k] * ds / mu[k + 1];
+#endif
         loss -= ds;
         dz -= ds;
       }
@@ -2112,8 +2149,13 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
       }
       Rk[k == bot ? 1 : 0] += mu[k] * loss - ev * dt;
     }
+#ifdef CLINT
+    if (pass) { const real R2 = Fr * dt; R += R2; S += fmax((real)0, fmin(Fs * dt, R2)); }
+    else { R = Fr * dt; S = fmax((real)0, fmin(Fs * dt, R)); for (int j = 0; j < L; j++) cl1_[j] = mu[j] * cl[j]; }
+#else
     R = Fr * dt;
     S = fmax((real)0, fmin(Fs * dt, R));
+#endif
   } else if (moist)
     for (int k = 0; k < L; k++) {
       const real dq = condense_k(k, mu, th, q, pib, P);
@@ -2124,6 +2166,10 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
       Rk[k == bot ? 1 : 0] += mu[k] * dq;
     }
 
+#ifdef CLINT
+  };
+  rainout(0);
+#endif
   SNAP(2)
   // ---- dry crossing of the interfaces ----
   real wxo[LMAX];
@@ -2994,6 +3040,9 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
       }
     }
   }
+#ifdef CLINT
+  if (cloudy) rainout(1);
+#endif
   SNAP(8)
   // cr_lev (#416): the plumes' rain evaporates in each layer it falls through from their top down, where the layer is above freezing, at the
   // IFS's rate on the convection's area (revap_area), as CAM's convection does (Zhang & McFarlane 1995's zm_conv_evap, every layer below

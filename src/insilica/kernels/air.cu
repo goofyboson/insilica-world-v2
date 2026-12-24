@@ -2019,6 +2019,9 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
   // statistics' condensate left x / (e^x - 1) of its steady content: 54% at 1800 s, 74% at 900 s, so a finer grid's shorter step made brighter
   // clouds (-6 W/m^2 at half the step). Pass 1 after the convection takes what it and the mixing brought since the first
   real cl1_[LMAX], sr_[LMAX];
+#ifdef ACCR
+  real f1_[LMAX];
+#endif
   auto rainout = [&](const int pass) {
 #endif
   if (cloudy) {
@@ -2068,6 +2071,14 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
       const real rate = liq[k] * rl_ + (1 - liq[k]) * vi / depth;
 #ifdef CLINT
       real rate_ = rate, loss = 0;
+#ifdef ACCR
+      // (#536) the rain falling through the cloud collects its droplets: Sundqvist (1978; et al. 1989)'s F1 = 1 + ACCR sqrt(P), P the rain (kg/m^2/s)
+      // where it falls, raises the rate and lowers the threshold q_auto alike (the IFS's b1 = 100: Tiedtke 1993); pass 1 with pass 0's rain
+      if (!pass) f1_[k] = Fr > 0 ? 1 + (real)ACCR * sqrt(Fr / fmax(fa, P.revap_area)) : (real)1;
+      const real F1 = f1_[k];
+#else
+      const real F1 = 1;
+#endif
       for (int it = 0; it < 4; it++) {
         const real x = rate_ * dt, e1 = OMEXP(x), ph = x > (real)1e-6 ? e1 / x : (real)1, c0 = cl[k] - sr_[k];
         loss = pass ? sr_[k] * (1 - ph) : c0 * e1 + sr_[k] * (1 - ph);
@@ -2075,8 +2086,8 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
         // the mean content over the step, and the rate at it (the cover follows the water as cover_of's does)
         const real cm = pass ? c0 + (real)0.5 * sr_[k] * (1 + ph) * (real)0.5 : c0 * ph + sr_[k] * (x > (real)1e-3 ? (1 - ph) / x : (real)0.5);
         const real fm = fmin((real)1, fmax(f * fmin((real)1, cm / cl[k]), cover_of(cm, mu[k], liq[k], P, qs)));
-        const real im = fm > (real)1e-6 ? cm / fm * fmax((real)1, mu[k] / P.mu_cloud) : (real)0, rm = im / P.q_auto;
-        const real rlm = P.kk_auto > 0 ? (real)1350 * pow(fmax(im, (real)0), (real)1.47) * pow(P.kk_auto, (real)-1.79) : P.c_auto * OMEXP(rm * rm);
+        const real im = fm > (real)1e-6 ? cm / fm * fmax((real)1, mu[k] / P.mu_cloud) : (real)0, rm = im * F1 / P.q_auto;
+        const real rlm = P.kk_auto > 0 ? (real)1350 * pow(fmax(im, (real)0), (real)1.47) * pow(P.kk_auto, (real)-1.79) : P.c_auto * F1 * OMEXP(rm * rm);
         rate_ = liq[k] * rlm + (1 - liq[k]) * vi / depth;
       }
       cl[k] -= loss;

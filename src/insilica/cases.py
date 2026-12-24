@@ -1876,6 +1876,9 @@ PRESETS['earth10hzvwkdls2wh30rmkb'] = dict(PRESETS['earth10hzvwkdls2wh30rmb'], o
 # (#526, trials) and the mesoscale eddies through the whole column: the bolus transport by the density surfaces' slope (gm_full), stirring along them (neutral)
 for _nm in ('earth10hzvwkdls2rmkb', 'earth10hzvwkdls2wh30rmkb'):
     PRESETS[_nm + 'e'] = dict(PRESETS[_nm], ocean=dict(PRESETS[_nm]['ocean'], kappa_gm=1000.0, gm_full=1.0, neutral=1.0))
+# (#527, trials) and the mixed layer's base inside a layer: only newly entrained water mixed (ml_sub)
+for _nm in ('earth10hzvwkdls2rmkbe', 'earth10hzvwkdls2wh30rmkbe'):
+    PRESETS[_nm + 's'] = dict(PRESETS[_nm], ocean=dict(PRESETS[_nm]['ocean'], ml_sub=1.0))
 # (#526, trials) and #470's sea ice over the mended ocean: March's ice and its snow at the start, the sea freezing at seawater's point, the ice darkening only near melting
 for _nm in ('earth10hzvwkdls2rmkbe', 'earth10hzvwkdls2wh30rmkbe'):
     _ph = PRESETS[_nm]['air']['physics']

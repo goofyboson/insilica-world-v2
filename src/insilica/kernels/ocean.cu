@@ -952,7 +952,7 @@ extern "C" __global__ void ocn_hspread(int N, int L, const real* h, real* T, con
 extern "C" __global__ void ocn_hmix(int N, int L, const real* h, real* T, real* S, real* hml, const real* taum, const real* qns,
                                     const real* qfw, const real* qsun, real grav, real alpha, real alpha2, real beta, real S_ref,
                                     real alpha_ref, real rho_w, real cw, real m_kt, real n_kt, real hml_min, real hmax, real dTmin,
-                                    real R, real z1, real z2, real dt, real kv, const real* land) {
+                                    real R, real z1, real z2, real dt, real kv, const real* land, real ml_sub) {
   LOOP1(i, N)
   if (land && land[i] > (real)0.5) return;
   const Eos q = {grav, alpha, alpha2, beta};
@@ -969,7 +969,31 @@ extern "C" __global__ void ocn_hmix(int N, int L, const real* h, real* T, real* 
   const real P = kt_energy(h0, us3, kt_buoy(h0, Bns, Bsw, R, z1, z2), m_kt, n_kt);
   const real db = buoy(T0, S0, q) - buoy(T[(size_t)kb * N + i], S[(size_t)kb * N + i], q);
   real hn = h0;
-  if (P > 0) {
+  // (#527) the layer the mixed layer ends in (kp, its share f0 inside): its own water below hml, from its mean less the mixed share at the surface's
+  // T and S, no further than the next layer's
+  int kp = 0; real zp = 0, f0 = 1, Tu = 0, Su = 0;
+  if (ml_sub > 0) {
+    while (kp < L - 1 && zp + h[(size_t)kp * N + i] <= h0) { zp += h[(size_t)kp * N + i]; kp++; }
+    const size_t o = (size_t)kp * N + i;
+    f0 = fmin((real)0.95, fmax((real)0, (h0 - zp) / h[o]));
+    const real r = f0 / (1 - f0);
+    real dT = (T[o] - T0) * r, dS = (S[o] - S0) * r;
+    const real nT = kp < L - 1 ? T[o + N] - T[o] : (real)0, nS = kp < L - 1 ? S[o + N] - S[o] : (real)0;
+    dT = dT * nT > 0 ? (fabs(dT) < fabs(nT) ? dT : nT) : (real)0;
+    dS = dS * nS > 0 ? (fabs(dS) < fabs(nS) ? dS : nS) : (real)0;
+    Tu = T[o] + dT; Su = S[o] + dS;
+  }
+  if (P > 0 && ml_sub > 0) {                                     // the energy P dt spent layer by layer on each one's own jump
+    real E = P * dt, zk = zp;
+    for (int k = kp; k < L - 1 && E > 0; k++) {
+      const size_t o = (size_t)k * N + i;
+      const real d = buoy(T0, S0, q) - (k == kp ? buoy(Tu, Su, q) : buoy(T[o], S[o], q));
+      const real c = hn * fmax(d, grav * alpha_ref * dTmin), room = zk + h[o] - hn;
+      zk += h[o];
+      if (c * room >= E) { hn += E / c; break; }
+      E -= c * room; hn = zk;
+    }
+  } else if (P > 0) {
     // (#441) the jump at least g alpha_ref dTmin: a weak jump deepens the layer fast but at a finite rate (taking a mixed layer below whole
     // at once cascaded through weakly stratified polar water, a 200 m mean depth bringing the Southern Ocean's warm deep water up)
     hn = h0 + P / (h0 * fmax(db, grav * alpha_ref * dTmin)) * dt;
@@ -986,6 +1010,21 @@ extern "C" __global__ void ocn_hmix(int N, int L, const real* h, real* T, real* 
   hml[i] = hn;
   // mix the water down to hn: whole layers, and the share of the layer it ends in
   real z = 0, ht = 0, Tt = 0, St = 0, fl[LMAX];
+  if (ml_sub > 0) {                                              // (#527) only water not yet in it: the ended-in layer's share already mixed is not mixed again
+    int kn = 0; real zn = 0;                                     // where it ends now
+    while (kn < L - 1 && zn + h[(size_t)kn * N + i] <= hn) { zn += h[(size_t)kn * N + i]; kn++; }
+    const size_t o = (size_t)kn * N + i;
+    const real f1 = fmin((real)1, fmax((real)0, (hn - zn) / h[o]));
+    // the water the ended-in layer keeps below hn: its own below the old depth, else its mean (a deeper layer, or the mixed layer shoaled past it)
+    const real Tk = kn == kp ? Tu : T[o], Sk = kn == kp ? Su : S[o];
+    const real fk = kn == kp ? 1 - fmax(f0, f1) : 1 - f1;
+    for (int k = 0; k <= kn; k++) { const size_t a = (size_t)k * N + i; ht += h[a]; Tt += h[a] * T[a]; St += h[a] * S[a]; }
+    const real hu = fk * h[o];
+    Tt -= hu * Tk; St -= hu * Sk; ht -= hu;
+    Tt /= ht; St /= ht;
+    for (int k = 0; k < kn; k++) { const size_t a = (size_t)k * N + i; T[a] = Tt; S[a] = St; }
+    T[o] = fk * Tk + (1 - fk) * Tt; S[o] = fk * Sk + (1 - fk) * St;
+  } else {
   for (int k = 0; k < L; k++) {
     const real hk = h[(size_t)k * N + i];
     const real f = fmin((real)1, fmax((real)0, (hn - z) / hk));
@@ -998,6 +1037,7 @@ extern "C" __global__ void ocn_hmix(int N, int L, const real* h, real* T, real* 
     if (!(fl[k] > 0)) continue;
     const size_t o = (size_t)k * N + i;
     T[o] += fl[k] * (Tt - T[o]); S[o] += fl[k] * (St - S[o]);
+  }
   }
   // the interior's diffusion (kv) across the interfaces below the mixed block, implicit (Thomas)
   if (kv > 0) {

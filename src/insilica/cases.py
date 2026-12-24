@@ -1898,6 +1898,8 @@ for _nm in ('earth10hzvwk05ou', 'ridge_k05u'):
 # (#537, trials) and the Bergeron-Findeisen process in supercooled cloud, the rain-out's base rate refitted to CERES' global cloud effect
 for _nm in ('earth10hzvwk05ouq', 'ridge_k05uq'):
     PRESETS[_nm + 'b'] = _rv(_nm, phy=dict(air_defs=list(PRESETS[_nm]['air']['physics']['air_defs']) + ['-DBERGF=0.5'], c_auto=8.5e-4))
+# (#538, trial) the base rate for the coupled run's absorbed sunlight (242.4 W/m2 at 8.5e-4 against 240)
+PRESETS['earth10hzvwk05ouqc'] = _rv('earth10hzvwk05ouqb', phy=dict(c_auto=7.5e-4))
 # (#529, trials) and the cloud droplets' radius from their water and number (#421's re_nd; Martin et al. 1994), 100 / 300 per cm^3 over sea / land, not 10 um everywhere
 for _nm in ('earth10hzvwkdls2rmkbest', 'earth10hzvwkdls2wh30rmkbest', 'earth10hzjo'):
     _ph = PRESETS[_nm]['air']['physics']

@@ -3850,7 +3850,7 @@ extern "C" __global__ void sw_column(int N, int L_in, const real* par, int NG, c
     if (cs && sfc[s] > 0) {
       const fast C = fminf(sfc[s], (fast)1), xC = sqrtf((fast)SWFSD / (fast)N) * C;
       const fast fs = (C < (fast)0.999 ? (fast)0.45 - (fast)0.25 * C : (fast)0.11) * cbrtf(xC) * powf(powf((fast)0.06 * xC, (fast)1.5) + 1, (fast)-0.17);
-      ih = 1 / sqrtf(1 + fs * fs);
+      ih += (fast)cloudo[(size_t)(3 * L + 3 + k) * N + i] * (1 / sqrtf(1 + fs * fs) - ih);      // the liquid's share: the fit is of liquid clouds, ice keeps inhom
     }
     stc[s] = cs ? (fast)(ih * cloudo[(size_t)(2 * L + 3 + k) * N + i]) : (fast)0;
 #else

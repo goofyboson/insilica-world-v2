@@ -2075,7 +2075,13 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
       // (#536) the rain falling through the cloud collects its droplets: Sundqvist (1978; et al. 1989)'s F1 = 1 + ACCR sqrt(P), P the rain (kg/m^2/s)
       // where it falls, raises the rate and lowers the threshold q_auto alike (the IFS's b1 = 100: Tiedtke 1993); pass 1 with pass 0's rain
       if (!pass) f1_[k] = Fr > 0 ? 1 + (real)ACCR * sqrt(Fr / fmax(fa, P.revap_area)) : (real)1;
+#ifdef BERGF
+      // (#537) the Bergeron-Findeisen process in supercooled cloud: ice crystals grow at the droplets' expense and fall. Sundqvist (et al. 1989)'s
+      // F2 = 1 + BERGF sqrt(268 K - T), at most its value at 250 K, multiplies F1 (the IFS's b2 = 0.5: Tiedtke 1993)
+      const real F1 = f1_[k] * (1 + (real)BERGF * sqrt(fmin((real)18, fmax((real)0, (real)268 - th[k] * pib[k] / P.cp))));
+#else
       const real F1 = f1_[k];
+#endif
 #else
       const real F1 = 1;
 #endif

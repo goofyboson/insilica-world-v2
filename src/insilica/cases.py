@@ -1886,6 +1886,7 @@ for _nm in ('earth10hzvwkdls2rmkbes', 'earth10hzvwkdls2wh30rmkbes'):
 PRESETS['earth10hzjo'] = dict(PRESETS['earth10hzj'], ocean_init=woa_ocean_mean, ocean=dict(PRESETS['earth10hzvwkdls2rmkbest']['ocean']))
 # (#529, trial) #512's combination (momentum-conserving wind_cap 2, the lid on the eddies only, the Kelvin waves re-fitted; RIDGE passes with it) over the mended ocean
 PRESETS['earth10hzvwk05o'] = dict(PRESETS['earth10hzvwk05'], ocean_init=woa_ocean_mean, ocean=dict(PRESETS['earth10hzjo']['ocean']))
+PRESETS['ridge_k05'] = _rv('ridge_wk', phy=dict(gw_kel=0.5e-3))   # (#531, trial) RIDGE with earth10hzvwk05o's wind_cap, lid and Kelvin waves
 # (#530, trials) the shortwave's cloud unevenness by the cloud's cover (Boutle et al. 2014; SWFSD the Earth's area in km^2)
 for _nm in ('earth10hzjo', 'earth10hzvwk05o', 'earth10hzvwkdls2rmkbest'):
     _ph = PRESETS[_nm]['air']['physics']

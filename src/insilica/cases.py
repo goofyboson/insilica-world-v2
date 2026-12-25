@@ -1912,6 +1912,9 @@ for _nm in ('earth10hzvwk05ouqcls', 'ridge_k05uqcls'):
     PRESETS[_nm + 'w'] = _hybup(_W if _nm.startswith('earth') else dict(_W, build=(lambda bb: lambda g: aquam_build(g, ridge_height, bb))('earth10hzvwk05ouqclsw')), 30)
 # (#542, trial) and the marine stratus' cover by the estimated inversion strength (Wood & Bretherton 2006), not the whole stability
 PRESETS['earth10hzvwk05ouqclswe'] = _rv('earth10hzvwk05ouqclsw', phy=dict(air_defs=list(PRESETS['earth10hzvwk05ouqclsw']['air']['physics']['air_defs']) + ['-DSTEIS']))
+# (#543, trial) the clouds' published settings back: Tiedtke's edge erosion in the zone too (ero_ft 0), Klein & Hartmann's stratus cover whole (st_kh 1); c_auto 7.5e-4 for CERES' two seasons
+for _a in ('earth10hzvwk05ouqclsw', 'ridge_k05uqclsw'):
+    PRESETS[_a + 'k'] = _rv(_a, phy=dict(ero_ft=0.0, st_kh=1.0, c_auto=7.5e-4))
 # (#529, trials) and the cloud droplets' radius from their water and number (#421's re_nd; Martin et al. 1994), 100 / 300 per cm^3 over sea / land, not 10 um everywhere
 for _nm in ('earth10hzvwkdls2rmkbest', 'earth10hzvwkdls2wh30rmkbest', 'earth10hzjo'):
     _ph = PRESETS[_nm]['air']['physics']

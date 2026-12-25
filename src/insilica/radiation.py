@@ -102,7 +102,11 @@ class Longwave:
         assert self.NG <= 144
         self.block = (self.NG + 31) // 32 * 32
         self.radf = cp.zeros((3 * (layers + 1) + 3 + 6 * layers, dg.N), dtype=dg.dtype)   # edges; clear sky; the Planck sum; each layer's edge sub-levels
-        self.sub = cp.zeros((4 * layers * 16, dg.N), dtype=cp.float32)        # the sub-levels' properties (lw_setup; 16 rows with QPART, #492)
+        self.z0ov = None
+        if '-DDCORR' in tuple(defs):                               # (#543) the clouds' overlap decorrelation length (m) by latitude: 2.899 - 0.02759 |lat| km,
+            #                                                        4/3 of the fit Shonk & Hogan (2010) give for their beta (2.174 - 0.0207 |lat|)
+            self.z0ov = cp.asarray((1000 * (2.899 - 0.02759 * np.degrees(np.abs(np.arcsin(np.clip(dg.host.pos[:, 2], -1, 1)))))).astype(np.float32))
+        self.sub = cp.zeros((4 * layers * 16 + (layers if self.z0ov is not None else 0), dg.N), dtype=cp.float32)   # the sub-levels' properties (lw_setup; 16 rows with QPART, #492)
         self.ks = dg.kernel('lw_setup', 'air.cu', (f'-DNL={layers}',) + tuple(defs))
         # (#250) its reduction rows in dynamic shared memory, 144 floats each; past 48 KB the kernel opts in; (#442) past 160 rows (18
         # layers) in passes of 160
@@ -127,7 +131,7 @@ class Longwave:
                 (i32(g.N), i32(self.L), self.par, i32(self.NP), i32(self.NT), R(self.lp0), R(self.dlp), R(self.t0),
                  R(self.dtt), self.o3, i32(self.no3), R(self.lp0), R(self.dlp), *(R(x) for x in self.gases), gx if gx is not None else NULL, mu, theta,
                  q if q is not None else NULL, cloudo if cloudo is not None else NULL, R(HAZE_SCALE), i32(self.tmode), self.sub,
-                 self.dust.dzmax if self.dust is not None else NULL))
+                 self.dust.dzmax if self.dust is not None else NULL, *(() if self.z0ov is None else (self.z0ov,))))
         self.k((g.N,), (self.block,), (i32(g.N), i32(self.L), self.par, i32(self.NG), self.logk, self.planck,
                                         i32(self.NP), i32(self.NT), i32(self.planck.shape[0]), R(self.tp0), self.sub, Ts,
                                         self.radf, self.cia if self.cia is not None else NULL,

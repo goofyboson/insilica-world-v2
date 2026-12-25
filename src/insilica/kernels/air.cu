@@ -1553,7 +1553,17 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
       pa_ += P.grav * mu[k];
     }
     const real ps_ = pb[bot], ths = Ts[i] * FPOW(P.p0 / ps_, P.kappa);
+#ifdef STEIS
+    // (#542) the cover by the inversion's estimated strength in place of the whole stability: 0.06 EIS + 0.14, EIS = LTS - G (z700 - LCL), G the moist
+    // adiabat's theta gradient at 850 hPa and the mean of the surface's and 700 hPa's temperatures, the LCL of air at 80% (Wood & Bretherton 2006, eqs.
+    // 4, 5): one line for the subtropics and the midlatitudes' cold seas, where a given LTS is a stronger inversion
+    const real T7 = th7 * FPOW((real)7e4 / P.p0, P.kappa), Tm = (real)0.5 * (Ts[i] + T7), qm = qsat(Tm, (real)8.5e4), Rd_ = P.kappa * P.cp;
+    const real Gm = P.grav / P.cp * (1 - (1 + P.Lv * qm / (Rd_ * Tm)) / (1 + P.Lv * P.Lv * qm / (P.cp * (real)461.5 * Tm * Tm)));
+    const real Td = 1 / (1 / Ts[i] - (real)461.5 / P.Lv * log((real)0.8)), z7 = Rd_ * Tm / P.grav * log(ps_ / (real)7e4), zl = (Ts[i] - Td) * (real)125;
+    const real fst = fmin(P.st_max > 0 ? P.st_max : (real)1, fmax((real)0, P.st_kh * ((real)0.06 * (th7 - ths - Gm * fmax((real)0, z7 - zl)) + (real)0.14)));
+#else
     const real fst = fmin(P.st_max > 0 ? P.st_max : (real)1, fmax((real)0, P.st_kh * ((real)0.057 * (th7 - ths) - (real)0.5573)));   // (st_max, #426)
+#endif
     if (fst > 0) {
       int ks = -1; real jump = 0, pt_ = 0;
       for (int k = 0; k < L; k++) {
@@ -3539,7 +3549,11 @@ __device__ __forceinline__ int cloud_sub(int k, int L) { return k == L - 1 ? 1 :
 extern "C" __global__ void lw_setup(int N, int L_in, const real* par, int NP, int NT, real lp0, real dlp, real t0, real dtt,
                                     const float* o3, int NO3, real o3lp0, real o3dlp, real co2, real n2o, real ch4, const real* gx,
                                     const real* mu_in, const real* theta, const real* qv, const real* cloudo, real hs, int tmode, float* sub,
-                                    const real* dzmax) {
+                                    const real* dzmax
+#ifdef DCORR
+                                    , const float* z0ov
+#endif
+                                    ) {
   const int i = blockIdx.x * blockDim.x + threadIdx.x, k = blockIdx.y;
   if (i >= N) return;
 #ifdef NL
@@ -3558,6 +3572,15 @@ extern "C" __global__ void lw_setup(int N, int L_in, const real* par, int NP, in
     }
     layer_exner(L, mu, P, pb, pib);
     const real pt = k ? pb[k - 1] : (real)0, pbk = pb[k];
+#ifdef DCORR
+    // (#543) how far a layer's cloud lines up with the cloud of the layer above: alpha = exp(-dz / z0), dz between their middles (Hogan & Illingworth
+    // 2000; as ecRad), z0 by latitude (radiation.Longwave). Kept after the sub-levels' rows
+    sub[((size_t)NSUB * L * 16 + k) * N + i] = k ? (float)exp(-(real)AIR_RD * (real)0.5 * (pib[k] * th[k] + pib[k - 1] * th[k - 1]) / P.cp / P.grav
+      * log((pt + pbk) / (pt + (k > 1 ? pb[k - 2] : (real)0))) / z0ov[i]) : 0.f;
+#ifdef LWSLIV
+    if (k > 0 && k < L - 1 && P.grav * mu[k] < (real)LWSLIV) sub[((size_t)NSUB * L * 16 + k) * N + i] *= -1;     // (passed over)
+#endif
+#endif
     // temperatures, each keeping the layer's mean temperature (#111; the capacity's theta spread, squeezed into a thin middle
     // layer, made an inversion whose warm top cooled the layer away): the top layer isothermal; the others, tmode 2, at the
     // standard lapse rate (T ~ p^n, n = R 6.5 K/km / g = 0.190: on AFGL columns clear-sky OLR and surface down within 4 W/m^2
@@ -3744,14 +3767,28 @@ extern "C" __global__ void lw_column(int N, int L_in, const real* par, int NG, c
     for (int k = 0; k < L; k++) fL[k] = sfc[k * NSUB];
     if (mro) {
       fast xp = 0, fp_ = 0;
+#ifdef DCORR
+      fast aov = 1;
+#endif
       const unsigned tk = (unsigned)(long long)floor((real)Ts[i] * 1000);
       for (int k = 0; k < L; k++) {
         fast f = 0;
         for (int s = k * NSUB; s < (k + 1) * NSUB; s++) if (sfc[s] > 0 && stc[s] > 0) f = sfc[s];
         fL[k] = 0;
+#ifdef DCORR
+        // (#543) exponential-random overlap (Raisanen et al. 2004's generator): the cloud keeps the rank of the one above with chance alpha, else
+        // draws its own; clouds apart stay random. A near-empty theta class (LWSLIV) is passed over, not a gap
+        const fast ak_ = sub[((size_t)NSUB * L * 16 + k) * N + i];
+        aov *= fabsf(ak_);
+        if (ak_ < 0) continue;
+        const bool tie_ = aov > mro_u((unsigned)i, (unsigned)g + 7919u + 104729u, (unsigned)k, tk);
+        aov = 1;
+#else
+        const bool tie_ = true;
+#endif
         if (f > 0) {
           const fast u = mro_u((unsigned)i, (unsigned)g + 7919u, (unsigned)k, tk);
-          const fast x = fp_ > 0 ? (xp > 1 - fp_ ? xp : u * (1 - fp_)) : u;
+          const fast x = fp_ > 0 && tie_ ? (xp > 1 - fp_ ? xp : u * (1 - fp_)) : u;
           fL[k] = x > 1 - f ? (fast)1 : (fast)0;
           xp = x;
         } else xp = 0;
@@ -3953,14 +3990,28 @@ extern "C" __global__ void sw_column(int N, int L_in, const real* par, int NG, c
     fast fsub[LMAX];
     if (P.sw_mro > 0) {
       fast xp = 0, fp_ = 0;
+#ifdef DCORR
+      fast aov = 1;
+#endif
       const unsigned tk = (unsigned)(long long)floor(t[0] / 60);
       for (int k = 0; k < L; k++) {
         fast f = 0;
         for (int s = k * NSUB; s < (k + 1) * NSUB; s++) if (sfc[s] > 0 && stc[s] > 0) f = sfc[s];
         fsub[k] = 0;
+#ifdef DCORR
+        // (#543) exponential-random overlap (Raisanen et al. 2004's generator): the cloud keeps the rank of the one above with chance alpha, else
+        // draws its own; clouds apart stay random. A near-empty theta class (LWSLIV) is passed over, not a gap
+        const fast ak_ = sub[((size_t)NSUB * L * 16 + k) * N + i];
+        aov *= fabsf(ak_);
+        if (ak_ < 0) continue;
+        const bool tie_ = aov > mro_u((unsigned)i, (unsigned)g + 104729u, (unsigned)k, tk);
+        aov = 1;
+#else
+        const bool tie_ = true;
+#endif
         if (f > 0) {
           const fast u = mro_u((unsigned)i, (unsigned)g, (unsigned)k, tk);
-          const fast x = fp_ > 0 ? (xp > 1 - fp_ ? xp : u * (1 - fp_)) : u;
+          const fast x = fp_ > 0 && tie_ ? (xp > 1 - fp_ ? xp : u * (1 - fp_)) : u;
           fsub[k] = x > 1 - f ? (fast)1 : (fast)0;
           xp = x;
         } else xp = 0;

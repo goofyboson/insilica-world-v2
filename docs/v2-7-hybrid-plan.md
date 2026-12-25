@@ -126,7 +126,7 @@ reference-atmosphere subtraction (`ref`) are kept as options, both off: neither 
 **Tests:**
 - **CONSERVE:** the column ledgers (energy and water) on the hybrid Earth, as `consv.py` does, at ≤ 1e-15.
 - **OBSERVED SEA:** on the hybrid Earth, with its existing limits (tropical evaporation 3.5–4.5 mm/day, the mixed
-  layer's relative humidity 0.75–0.85, the stratocumulus seas within 15 W/m² of CERES, the rain bands within 30%), plus
+  layer's relative humidity 0.75–0.85, the stratocumulus seas within 15 W/m² of CERES, the rain bands within 20% (30% before #547) and 10% on average), plus
   the longwave and net cloud effects (reported).
 - **New, reported:** the boundary layer's depth and its diurnal range over land against observed ranges.
 

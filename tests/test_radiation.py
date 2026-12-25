@@ -317,11 +317,11 @@ def test_earth_budget(record):
     ro = RAIN_OBS
     mid = range(4, 14)                                   # 50°S–50°N
     rb = {i: z10[i] / ro['bands'][i] - 1 for i in mid}
-    okr = abs(glob / ro['glob'] - 1) <= 0.15 and abs(pk - ro['peak']) <= 10 and all(abs(x) <= 0.30 for x in rb.values())
+    okr = abs(glob / ro['glob'] - 1) <= 0.15 and abs(pk - ro['peak']) <= 10 and all(abs(x) <= 0.20 for x in rb.values()) and np.mean([abs(x) for x in rb.values()]) <= 0.10   # (#547, owner: 20% a band and 10% on average, from 30%)
     record('RAIN', f'the same year (rain and snow, mm/day; GPCP 1991–2020 in brackets): global {glob:.2f} ({ro["glob"]}, {100 * (glob / ro["glob"] - 1):+.0f}%); '
            f'5° maximum at {pk:+.1f}° ({ro["peak"]:+.1f}°); 10° bands 45°S–45°N ' + ', '.join(f'{z10[i]:.2f} ({ro["bands"][i]}, {100 * rb[i]:+.0f}%)' for i in mid)
            + f'; snow {float(np.average(sn, weights=g.areaCell)):.3f} globally, {float(np.average(sn, weights=g.areaCell * (np.abs(lat) > 50))):.2f} poleward of 50°',
-           'global within 15%; maximum within 10° of latitude; each 10° band 50°S–50°N within 30%', okr,
+           'global within 15%; maximum within 10° of latitude; each 10° band 50°S–50°N within 20%, their mean miss at most 10%', okr,
            title="RAIN earth10's rain against GPCP (V2-6c, SPEC #134; earth6 since #142, earth7 since #153, earth8 since #248, earth9 since #260, earth10 since #310)")
 
     # SST (V2-7b, SPEC #311): the same year's sea surface against WOA23's annual 1991-2020 (tools/woa_sst.py): the global bias and rms
@@ -343,7 +343,7 @@ def test_earth_budget(record):
     # evaporation and the relative humidity there at 2 m (#420; before it the bottom layer's at the surface's pressure), the cloud effect on sunlight over the
     # stratocumulus seas (California, Peru, Namibia) and in 10° bands against CERES EBAF Ed2.8 (2001–2013, tools/ceres_cre.py, over the
     # same cells), and the rain's 10° bands against GPCP. Limits agreed after the first numbers (#305, #311): evaporation 3.5–4.5 mm/day,
-    # relative humidity 0.75–0.85, the stratocumulus seas' cloud effect within 15 W/m² of CERES, each rain band 50°S–50°N within 30%
+    # relative humidity 0.75–0.85, the stratocumulus seas' cloud effect within 15 W/m² of CERES, each rain band 50°S–50°N within 30%, since #547 (owner) within 20% and 10% on average
     # (the bands' cloud effects reported)
     P_, bot = w.physics.p, L - 1
     Tobs, mR, rr = cp.asarray(np.nan_to_num(woa) + 273.15), cp.asarray(sm), 1 - np.exp(-0.5)
@@ -403,13 +403,13 @@ def test_earth_budget(record):
     ev, rht, scm, sco = av(o_['evap'], trop) * 86400, av(rh, trop), av(o_['sw'], sc), av(cer, sc)
     rhlt = av(rhl, trop)
     rbo = {i: zr[i] / ro['bands'][i] - 1 for i in mid}
-    oko = 3.5 <= ev <= 4.5 and 0.75 <= rht <= 0.85 and abs(scm - sco) <= 15 and all(abs(x) <= 0.30 for x in rbo.values())
+    oko = 3.5 <= ev <= 4.5 and 0.75 <= rht <= 0.85 and abs(scm - sco) <= 15 and all(abs(x) <= 0.20 for x in rbo.values()) and np.mean([abs(x) for x in rbo.values()]) <= 0.10
     record('OBSERVED SEA', f'a year over WOA23\'s annual surface after 30 days (relaxed daily): tropical sea 10°S–10°N evaporation '
            f'{ev:.2f} mm/day, the relative humidity at 2 m there {rht:.2f} (the bottom layer\'s own {rhlt:.2f}); cloud effect on sunlight over the stratocumulus seas '
            f'{scm:+.1f} W/m² (CERES {sco:+.1f}), in 10° bands 60°S–60°N over the sea ' + ', '.join(f'{x:+.0f} ({y:+.0f})' for x, y in swb)
            + ' W/m²; rain, 10° bands 50°S–50°N ' + ', '.join(f'{100 * rbo[i]:+.0f}%' for i in mid)
            + f' against GPCP, global {float(np.average(o_["rain"] * 86400.0, weights=A_)):.2f} mm/day',
-           'evaporation 3.5–4.5 mm/day; relative humidity at 2 m 0.75–0.85; stratocumulus seas within 15 W/m² of CERES; each rain band 50°S–50°N within 30%', oko,
+           'evaporation 3.5–4.5 mm/day; relative humidity at 2 m 0.75–0.85; stratocumulus seas within 15 W/m² of CERES; each rain band 50°S–50°N within 20%, their mean miss at most 10%', oko,
            title='OBSERVED SEA earth10\'s air over the observed sea surface (V2-7b, SPEC #311)')
     assert ok and okw and okr and oks and oko
 

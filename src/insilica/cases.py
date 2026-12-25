@@ -1917,6 +1917,8 @@ for _a in ('earth10hzvwk05ouqclsw', 'ridge_k05uqclsw'):
     PRESETS[_a + 'k'] = _rv(_a, phy=dict(ero_ft=0.0, st_kh=1.0, c_auto=7.5e-4))
     # (#544, trial) and supercooled cloud without the Bergeron-Findeisen rain-out (the Southern Ocean's air is poor in ice nuclei), c_auto 1.15e-3 for CERES' two seasons at n = 5
     PRESETS[_a + 'm'] = _rv(_a, phy=dict(ero_ft=0.0, st_kh=1.0, c_auto=1.15e-3, air_defs=[_d for _d in PRESETS[_a]['air']['physics']['air_defs'] if not _d.startswith('-DBERGF')]))
+    # (#546, trial) and the open sea's skin: Fairall et al. (1996)'s cool skin and Zeng & Beljaars (2005)'s warm layer in the IFS's present form
+    PRESETS[_a + 'ms'] = _rv(_a + 'm', phy=dict(air_defs=PRESETS[_a + 'm']['air']['physics']['air_defs'] + ['-DCSKIN']))
 # (#529, trials) and the cloud droplets' radius from their water and number (#421's re_nd; Martin et al. 1994), 100 / 300 per cm^3 over sea / land, not 10 um everywhere
 for _nm in ('earth10hzvwkdls2rmkbest', 'earth10hzvwkdls2wh30rmkbest', 'earth10hzjo'):
     _ph = PRESETS[_nm]['air']['physics']

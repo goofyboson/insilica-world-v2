@@ -1847,6 +1847,36 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
     tsk = x;
   }
 
+#ifdef CSKIN
+  // (#546) the open sea's skin (Zeng & Beljaars 2005, as the IFS's; Fairall et al. 1996): the top millimetre loses the surface's heat by
+  // conduction alone, so it is cooler than the water under it (dc, ~0.2-0.3 K), and by day the sunlight taken in the top 3 m warms it (xw, a
+  // warm layer with a (z/d)^0.3 profile, carried in cloudo's last row). Every flux sees the skin, and the water below gives up exactly those
+  // fluxes. In COARE the first added 11 W/m^2 to the sea's heat and the second took 4 back (Fairall et al. 1996). The friction velocity is
+  // from the exchange coefficient, with C_D = C_H = 1.2e-3 (~10%)
+  if (moist && !isl && !skin && cloudo && kex > 0) {
+    const real rc = (real)4.1e6, nu_w = (real)1e-6, kc_ = (real)0.6, kd_ = kc_ / rc, d_ = 3, pn = (real)0.3;
+    const real al_ = fmax((real)1e-5, (real)2.1e-5 * pow(fmax((real)0, ts - (real)269.96), (real)0.79)), usw = fmax((real)0.03, (real)29 * kex * AIR_RD * Tsa / ps) * sqrt(ps / (AIR_RD * Tsa) / 1025);
+    real &xw = cloudo[(size_t)(4 * L + 4) * N + i];
+    real x = ts + xw, qn = 0, dc = 0;
+    for (int it = 0; it < 4; it++) {
+      const real df = qfac * qsat(x, ps) - qa;
+      qn = ldown - eps_i * P.sigma * x * x * x * x - hs * (x - Tsa) - (df > 0 ? P.Lv * kex * df : (real)0);      // (negative: the sea loses it)
+      real dl = 6 * nu_w / usw;                                    // the conducting sublayer's depth (m), thinner where cooling stirs it
+      if (qn < 0) dl *= 1 / cbrt(1 + pow(-16 * P.grav * al_ * nu_w * nu_w * nu_w / (usw * usw * usw * usw * kd_ * kd_) * qn / rc, (real)0.75));
+      const real fs = fmax((real)0.01, (real)0.065 + 11 * dl - (real)6.6e-5 / dl * (1 - exp(-dl / (real)8e-4)));
+      dc = fmin((real)0, dl / kc_ * (qn + fs * swS));
+      x = ts + xw + dc;
+    }
+    // the warm layer: heated by what the top 3 m keep (0.635 of the sunlight, Soloviev 1982), mixed away by the wind's and the waves' turbulence:
+    const real qd = qn + (real)0.635 * swS, ga = P.grav * al_;
+    const real fd = qd > 0 ? ga * qd : (xw > 0 ? sqrt(pn * ga * xw / (5 * d_)) * rc * usw * usw : (real)0);
+    // Takaya et al. (2010)'s stability function and Langmuir factor La^(-2/3), as the IFS's (ecLand voskin_mod.F90), La = 0.3, a developed sea's
+    const real ze = d_ * (real)0.4 * fd / (rc * usw * usw * usw), ph = (ze > 0 ? (1 + (5 * ze + 4 * ze * ze) / (1 + 3 * ze + (real)0.25 * ze * ze)) / (real)2.23 : 1 / sqrt(1 - 16 * ze));
+    xw = fmax((real)0, (xw + dt * qd * (pn + 1) / (d_ * rc * pn)) / (1 + dt * (pn + 1) * (real)0.4 * usw / (d_ * ph)));
+    tsk = ts + (1 - fice) * (xw + dc);
+  }
+#endif
+
   // ---- longwave from the emitting surface, up through the layers ----
   real up = eps_i * P.sigma * tsk * tsk * tsk * tsk;
   if (radf) {

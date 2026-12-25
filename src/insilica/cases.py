@@ -1906,6 +1906,10 @@ PRESETS['ridge_k05uqcl'] = _rv('ridge_k05uqb', hyb=dict(sc=1.0, ent=0.23, sc_clo
 # (#538, trials) and Slingo (1989)'s absorption by the drops, the rain-out's base rate set again to the absorbed sunlight
 for _nm in ('earth10hzvwk05ouqcl', 'ridge_k05uqcl'):
     PRESETS[_nm + 's'] = _rv(_nm, phy=dict(air_defs=list(PRESETS[_nm]['air']['physics']['air_defs']) + ['-DSLINGO'], c_auto=6.5e-4))
+# (#541, trials) and #522's 25 layers, theta* 360 and 340 K added, each 330-380 K layer keeping at least 30 hPa (the tropical outflow resolved, the southern jet held)
+for _nm in ('earth10hzvwk05ouqcls', 'ridge_k05uqcls'):
+    _W = _strat_trop(PRESETS[_nm], HS_STARS, HW_TROP)
+    PRESETS[_nm + 'w'] = _hybup(_W if _nm.startswith('earth') else dict(_W, build=(lambda bb: lambda g: aquam_build(g, ridge_height, bb))('earth10hzvwk05ouqclsw')), 30)
 # (#529, trials) and the cloud droplets' radius from their water and number (#421's re_nd; Martin et al. 1994), 100 / 300 per cm^3 over sea / land, not 10 um everywhere
 for _nm in ('earth10hzvwkdls2rmkbest', 'earth10hzvwkdls2wh30rmkbest', 'earth10hzjo'):
     _ph = PRESETS[_nm]['air']['physics']

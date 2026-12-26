@@ -364,6 +364,8 @@ def test_earth_budget(record):
         Tr = w.theta[bot] * (ps_ / P_['p0']) ** P_['kappa']
         depth = rd_ * Tr / P_['grav'] * cp.log(ps_ / cp.maximum(ps_ - P_['grav'] * w.h[bot], 1.0))
         zr = cp.maximum(10.0, 0.1 * depth)
+        if '-DZRFV' in w.physics.defs:   # (#550: the kernel's own height then, the log profile's mean over the layer)
+            zr = cp.maximum(10.0, cp.minimum(depth / np.e, cp.maximum(100.0, 0.1 * depth)))
         rho = ps_ / (rd_ * Tr)
         Ub = cp.sqrt(w.physics.uabs ** 2 + P_['bulk_gust'] ** 2)
         us = cp.maximum(cp.sqrt(w.physics.cd * Ub / rho), 1e-3)

@@ -1760,7 +1760,23 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
   // conduction through the ice against sunlight, longwave and sensible heat, capped at freezing (v1 SPEC 18 #11) ----
   // the air's exchange per unit vapor deficit (kg/m^2/s), the vapor of the air touching the surface, the share of open water's
   // evaporation the soil and plants let through, and the saturation of the surface's water
+#ifdef ZQB
+  // (#551) the sea's roughness for vapor is 0.62 nu/u*, heat's 0.40 (Beljaars 1995, as the IFS): the vapor's coefficient over the heat's is
+  // ln(z_r / z_h) / ln(z_r / z_q), z_r the surface layer's reference height, u* from the heat's coefficient (its log near 14; the ratio ~1.03)
+  real kex = rough * (P.bulk_c > 0 || sfc ? bulk : P.k_evap * (1 + uabs[i] / P.u0));
+  if (sfc && moist && !isl) {
+    const real rh_ = ps / (AIR_RD * Tsa), dp_ = mu[bot] / rh_, us_ = fmax(ch[i] / rh_ * (real)35, (real)1e-3);
+#ifdef ZRFV
+    const real zr_ = fmax((real)10, fmin(dp_ * (real)0.36787944117144233, fmax((real)100, (real)0.1 * dp_)));
+#else
+    const real zr_ = fmax((real)10, (real)0.1 * dp_);
+#endif
+    const real nu_ = (real)1.5e-5 / us_;
+    kex *= log(zr_ / ((real)0.40 * nu_)) / log(zr_ / ((real)0.62 * nu_));
+  }
+#else
   const real kex = rough * (P.bulk_c > 0 || sfc ? bulk : P.k_evap * (1 + uabs[i] / P.u0));
+#endif
   // q_shape (#112): the air at the surface holds the bottom layer's vapor at its relative humidity there, as the radiation
   // spreads it (uniform relative humidity through the layer), not the deep layer's mean
   real qa = qb;

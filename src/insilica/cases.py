@@ -1926,6 +1926,9 @@ PRESETS['ridge_k05uqclswmsv'] = dict(_strat_trop(PRESETS['ridge_k05uqclswms'], H
 # (#550, trials) and the bottom layer's wind and theta read as its means (the log profile at D / e), not as the air at a tenth of its depth
 for _a in ('earth10hzvwk05ouqclswms', 'ridge_k05uqclswms', 'earth10hzvwk05ouqclswmsv', 'ridge_k05uqclswmsv'):
     PRESETS[_a + 'z'] = _rv(_a, phy=dict(air_defs=PRESETS[_a]['air']['physics']['air_defs'] + ['-DZRFV']))
+# (#551, trials) and vapor's own roughness over the sea (0.62 nu/u* to heat's 0.40)
+for _a in ('earth10hzvwk05ouqclswmsz', 'ridge_k05uqclswmsz', 'earth10hzvwk05ouqclswmsvz', 'ridge_k05uqclswmsvz'):
+    PRESETS[_a + 'q'] = _rv(_a, phy=dict(air_defs=PRESETS[_a]['air']['physics']['air_defs'] + ['-DZQB']))
 # (#529, trials) and the cloud droplets' radius from their water and number (#421's re_nd; Martin et al. 1994), 100 / 300 per cm^3 over sea / land, not 10 um everywhere
 for _nm in ('earth10hzvwkdls2rmkbest', 'earth10hzvwkdls2wh30rmkbest', 'earth10hzjo'):
     _ph = PRESETS[_nm]['air']['physics']

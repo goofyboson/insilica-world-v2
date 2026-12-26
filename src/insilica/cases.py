@@ -1929,6 +1929,9 @@ for _a in ('earth10hzvwk05ouqclswms', 'ridge_k05uqclswms', 'earth10hzvwk05ouqcls
 # (#551, trials) and vapor's own roughness over the sea (0.62 nu/u* to heat's 0.40)
 for _a in ('earth10hzvwk05ouqclswmsz', 'ridge_k05uqclswmsz', 'earth10hzvwk05ouqclswmsvz', 'ridge_k05uqclswmsvz'):
     PRESETS[_a + 'q'] = _rv(_a, phy=dict(air_defs=PRESETS[_a]['air']['physics']['air_defs'] + ['-DZQB']))
+# (#554, trials) and the ocean's background mixing by latitude (kv_lat: the breaking internal waves', weak at the equator), its fixed layers restored once a day, not every step
+for _a in ('earth10hzvwk05ouqclswmsz', 'earth10hzvwk05ouqclswmsvz', 'earth10hzvwk05ouqclswmsvzq'):
+    PRESETS[_a + 'o'] = dict(PRESETS[_a], ocean=dict(PRESETS[_a]['ocean'], kv_lat=1.0, regrid_mix=1.0))
 # (#529, trials) and the cloud droplets' radius from their water and number (#421's re_nd; Martin et al. 1994), 100 / 300 per cm^3 over sea / land, not 10 um everywhere
 for _nm in ('earth10hzvwkdls2rmkbest', 'earth10hzvwkdls2wh30rmkbest', 'earth10hzjo'):
     _ph = PRESETS[_nm]['air']['physics']

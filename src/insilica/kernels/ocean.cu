@@ -970,9 +970,10 @@ extern "C" __global__ void ocn_hspread(int N, int L, const real* h, real* T, con
 extern "C" __global__ void ocn_hmix(int N, int L, const real* h, real* T, real* S, real* hml, const real* taum, const real* qns,
                                     const real* qfw, const real* qsun, real grav, real alpha, real alpha2, real beta, real S_ref,
                                     real alpha_ref, real rho_w, real cw, real m_kt, real n_kt, real hml_min, real hmax, real dTmin,
-                                    real R, real z1, real z2, real dt, real kv, const real* land, real ml_sub) {
+                                    real R, real z1, real z2, real dt, real kv0, const real* land, real ml_sub, const real* kvf) {
   LOOP1(i, N)
   if (land && land[i] > (real)0.5) return;
+  const real kv = kvf ? kv0 * kvf[i] : kv0;                      // (kv_lat: the internal waves' latitude dependence)
   const Eos q = {grav, alpha, alpha2, beta};
   adjust(N, L, i, h, T, S, q);
   real D = 0;

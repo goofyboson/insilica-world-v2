@@ -1923,6 +1923,9 @@ for _a in ('earth10hzvwk05ouqclsw', 'ridge_k05uqclsw'):
 HV_TROP = (500.0, 380.0, 360.0, 350.0, 340.0, 330.0, 322.0, 315.0, 310.0, 305.0, 300.0, 295.0, 290.0, 285.0, 275.0, 265.0)
 PRESETS['earth10hzvwk05ouqclswmsv'] = _strat_trop(PRESETS['earth10hzvwk05ouqclswms'], HS_STARS, HV_TROP)
 PRESETS['ridge_k05uqclswmsv'] = dict(_strat_trop(PRESETS['ridge_k05uqclswms'], HS_STARS, HV_TROP), build=lambda g: aquam_build(g, ridge_height, 'earth10hzvwk05ouqclswmsv'))
+# (#550, trials) and the bottom layer's wind and theta read as its means (the log profile at D / e), not as the air at a tenth of its depth
+for _a in ('earth10hzvwk05ouqclswms', 'ridge_k05uqclswms', 'earth10hzvwk05ouqclswmsv', 'ridge_k05uqclswmsv'):
+    PRESETS[_a + 'z'] = _rv(_a, phy=dict(air_defs=PRESETS[_a]['air']['physics']['air_defs'] + ['-DZRFV']))
 # (#529, trials) and the cloud droplets' radius from their water and number (#421's re_nd; Martin et al. 1994), 100 / 300 per cm^3 over sea / land, not 10 um everywhere
 for _nm in ('earth10hzvwkdls2rmkbest', 'earth10hzvwkdls2wh30rmkbest', 'earth10hzjo'):
     _ph = PRESETS[_nm]['air']['physics']

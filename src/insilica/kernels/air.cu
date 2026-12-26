@@ -3404,7 +3404,14 @@ extern "C" __global__ void surface_layer(int N, int L, const real* par, const re
   const real q0 = qv && P.moist > 0 && !isl ? (P.q_sea > 0 ? P.q_sea : (real)1) * qsat(T0, ps) : qa;          // over land the surface's vapor is the air's (its wetness unknown here): dry buoyancy
   const real fice = qv && P.moist > 0 && ice && !isl ? fmin((real)1, ice[i] / P.rho_ice / P.ice_cover) : (real)0;
   const real depth = (real)AIR_RD * Ta / P.grav * log(ps / fmax(ps - P.grav * mb, (real)1));
+#ifdef ZRFV
+  // (#550) a bottom layer thinner than the surface layer: its wind and theta are its means (Nishizawa & Kitamura 2018), and a log
+  // profile's mean over a depth D is its value at D / e; no higher than the surface layer's top, a tenth of a 1 km boundary layer (or
+  // of a deeper bottom layer), above which the air is mixed as assumed below
+  const real zr = fmax((real)10, fmin(depth * (real)0.36787944117144233, fmax((real)100, (real)0.1 * depth)));
+#else
   const real zr = fmax((real)10, (real)0.1 * depth);
+#endif
   const real dthv = (Ta - T0) + (real)AIR_VF * Ta * (qa - q0);              // air minus surface, virtual (K)
   const real K = 0.4, nu = 1.5e-5, b = 5, c = 5;
   real G2 = P.bulk_gust * P.bulk_gust;

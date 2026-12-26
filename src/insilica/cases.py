@@ -1919,6 +1919,10 @@ for _a in ('earth10hzvwk05ouqclsw', 'ridge_k05uqclsw'):
     PRESETS[_a + 'm'] = _rv(_a, phy=dict(ero_ft=0.0, st_kh=1.0, c_auto=1.15e-3, air_defs=[_d for _d in PRESETS[_a]['air']['physics']['air_defs'] if not _d.startswith('-DBERGF')]))
     # (#546, trial) and the open sea's skin: Fairall et al. (1996)'s cool skin and Zeng & Beljaars (2005)'s warm layer in the IFS's present form
     PRESETS[_a + 'ms'] = _rv(_a + 'm', phy=dict(air_defs=PRESETS[_a + 'm']['air']['physics']['air_defs'] + ['-DCSKIN']))
+# (#548, trials) and 27 layers: theta* 300 and 290 K, splitting the 295-305 K class (183-212 hPa thick at 40-57 S in March, at 520-700 hPa) and the 285-295 K one (up to 208 hPa at 52-65 S)
+HV_TROP = (500.0, 380.0, 360.0, 350.0, 340.0, 330.0, 322.0, 315.0, 310.0, 305.0, 300.0, 295.0, 290.0, 285.0, 275.0, 265.0)
+PRESETS['earth10hzvwk05ouqclswmsv'] = _strat_trop(PRESETS['earth10hzvwk05ouqclswms'], HS_STARS, HV_TROP)
+PRESETS['ridge_k05uqclswmsv'] = dict(_strat_trop(PRESETS['ridge_k05uqclswms'], HS_STARS, HV_TROP), build=lambda g: aquam_build(g, ridge_height, 'earth10hzvwk05ouqclswmsv'))
 # (#529, trials) and the cloud droplets' radius from their water and number (#421's re_nd; Martin et al. 1994), 100 / 300 per cm^3 over sea / land, not 10 um everywhere
 for _nm in ('earth10hzvwkdls2rmkbest', 'earth10hzvwkdls2wh30rmkbest', 'earth10hzjo'):
     _ph = PRESETS[_nm]['air']['physics']

@@ -1932,6 +1932,9 @@ for _a in ('earth10hzvwk05ouqclswmsz', 'ridge_k05uqclswmsz', 'earth10hzvwk05ouqc
 # (#554, trials) and the ocean's background mixing by latitude (kv_lat: the breaking internal waves', weak at the equator), its fixed layers restored once a day, not every step
 for _a in ('earth10hzvwk05ouqclswmsz', 'earth10hzvwk05ouqclswmsvz', 'earth10hzvwk05ouqclswmsvzq'):
     PRESETS[_a + 'o'] = dict(PRESETS[_a], ocean=dict(PRESETS[_a]['ocean'], kv_lat=1.0, regrid_mix=1.0))
+# (#555, trials) ... and the tidal mixing's energy spent once over the column, 0.3 of the internal tide's where it is made
+for _a in ('earth10hzvwk05ouqclswms', 'earth10hzvwk05ouqclswmszo', 'earth10hzvwk05ouqclswmsv', 'earth10hzvwk05ouqclswmsvzo'):
+    PRESETS[_a + 't'] = dict(PRESETS[_a], tides=dict(q_it=0.3))
 # (#529, trials) and the cloud droplets' radius from their water and number (#421's re_nd; Martin et al. 1994), 100 / 300 per cm^3 over sea / land, not 10 um everywhere
 for _nm in ('earth10hzvwkdls2rmkbest', 'earth10hzvwkdls2wh30rmkbest', 'earth10hzjo'):
     _ph = PRESETS[_nm]['air']['physics']

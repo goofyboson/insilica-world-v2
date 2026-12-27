@@ -1525,6 +1525,21 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
         const real Nd = (land && land[i] > (real)0.5 ? P.re_ndl : P.re_nd) * (real)1e6;
         rel[k] = fmin((real)25e-6, fmax((real)4e-6, cbrt((real)3 * lwc / ((real)4 * (real)PI_ * (real)1000 * (real)0.8 * Nd))));
       }
+#ifdef NWIND
+      // (#559) the droplets' number by the wind, as the IFS's (its documentation, part IV; ecRad's liquid_effective_radius.F90; Martin, Johnson & Spice
+      // 1994): the wind raises sea salt. The aerosol's number Na = 10^(c + d log10 exp(a U10 + b)) cm^-3, over the sea c 1.2, d 0.5 and a 0.16, b 1.45
+      // below 15 m/s (0.13, 1.89 above, to 30); its droplets -1.15e-3 Na^2 + 0.963 Na + 5.30: 36 in calm air, 69 at 10 m/s. Over land 150 (its 140-170).
+      // U10: the bottom layer's wind down a neutral log profile over a 0.1 mm sea. The spread of the sizes k 0.77 over the sea, 0.69 over land
+      if (cwp[k] > 0 && liq[k] > 0) {
+        const real Tk = th[k] * FPOW(pc / P.p0, P.kappa), lwc = pc / (AIR_RD * Tk) * cwp[k] / fmin(mu[k], P.mu_cloud);
+        const bool ld = land && land[i] > (real)0.5;
+        const real dpb = pb[bot] - (bot ? pb[bot - 1] : (real)0), zb = fmax((real)10, AIR_RD * th[bot] * FPOW(pb[bot] / P.p0, P.kappa) / P.grav * dpb / pb[bot] * (real)0.36787944117144233);
+        const real u10 = fmin((real)30, uabs[i] * log((real)1e5) / log(zb * (real)1e4));
+        const real Na = pow((real)10, (real)1.2 + (real)0.5 * (real)0.43429448190325182 * (u10 < 15 ? (real)0.16 * u10 + (real)1.45 : (real)0.13 * u10 + (real)1.89));
+        const real Nd = (ld ? (real)150 : (real)-1.15e-3 * Na * Na + (real)0.963 * Na + (real)5.30) * (real)1e6;
+        rel[k] = fmin((real)30e-6, fmax((real)4e-6, cbrt((real)3 * lwc / ((real)4 * (real)PI_ * (real)1000 * (ld ? (real)0.69 : (real)0.77) * Nd))));
+      }
+#endif
       // re_sun (#337): the ice's effective radius grows with its in-cloud content and temperature (Sun & Rikus 1999, revised by Sun 2001;
       // as the IFS: the effective diameter from IWC in g/m^3 in the cloud's sheet mu_cloud, between re_sun and 155 um, radius 3 sqrt(3)/8 of it)
       if (P.re_sun > 0 && cwp[k] > 0 && liq[k] < 1) {

@@ -1,5 +1,7 @@
 """CLIMATE (the moist three-layer aquaplanet's climate, n = 4) and WEATHER (its storms and rain at n = 5) for stage V2-2b.
 Spin-ups are cached (runcache); only the measured phase runs every time."""
+import os
+
 import numpy as np
 import cupy as cp
 import pytest
@@ -370,9 +372,10 @@ def mars_ls(w):
 @pytest.mark.xdist_group('mars')
 def test_mars(record):
     """MARS Mars (n = 4, the second year after a cached first): Viking Lander 1's pressure cycle, the CO2 caps' reach, the tropics' day and night, the solstices' winter jets and polar-night air"""
-    w0 = World(4, 'mars')
+    name, n = os.environ.get('INSILICA_MARS', 'mars'), int(os.environ.get('INSILICA_MARS_N', 4))   # (#562: a trial Mars, as INSILICA_EARTH)
+    w0 = World(n, name)
     year = int(round(w0.physics.p['year_s'] / w0.dt))
-    w, _ = runcache.spun_up('mars-n4', lambda: World(4, 'mars'), year)
+    w, _ = runcache.spun_up(f'{name}-n{n}', lambda: World(n, name), year)
     g, L, p = w.grid, w.L, w.physics.p
     lat = np.degrees(g.lat)
     A = g.areaCell

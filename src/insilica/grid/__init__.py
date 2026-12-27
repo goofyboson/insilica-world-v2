@@ -53,6 +53,27 @@ def for_planet(g, radius, omega, grav):
     return Grid(a)
 
 
+def turned(g, angle, lon=0.0):
+    """(#562) The grid turned by `angle` degrees under the planet's axis, about the equator's point at longitude `lon`: a copy with every
+    position and direction turned, its latitudes, longitudes and Coriolis parameter from where the cells now lie, its lengths, areas and
+    weights the same. The icosahedral grid has a pentagon on each pole, whose five-fold pattern pushes zonal wavenumber 5 in a polar jet."""
+    a = {k: np.array(v) for k, v in g.arrays().items()}
+    t, o = np.radians(angle), np.radians(lon)
+    k = np.array([np.cos(o), np.sin(o), 0.0])
+    K = np.array([[0, -k[2], k[1]], [k[2], 0, -k[0]], [-k[1], k[0], 0]])
+    R = np.eye(3) + np.sin(t) * K + (1 - np.cos(t)) * K @ K
+    for q in ('pos', 'corners', 'vPos', 'xe', 'xm', 'ne', 'edgeDir'):
+        a[q] = a[q] @ R.T
+    x = a['pos']
+    a['lat'], a['lon'] = np.arcsin(np.clip(x[:, 2], -1, 1)), np.arctan2(x[:, 1], x[:, 0])
+    s, c, sp, cp_ = np.sin(a['lon']), np.cos(a['lon']), np.sin(a['lat']), np.cos(a['lat'])
+    a['east'], a['north'] = np.stack([-s, c, 0 * s], 1), np.stack([-sp * c, -sp * s, cp_], 1)
+    a['fV'] = 2 * planet_of(g)[1] * a['vPos'][:, 2]
+    if hasattr(g, 'radius'):
+        a.update(radius=g.radius, omega=g.omega, grav=g.grav)
+    return Grid(a)
+
+
 def planet_of(g):
     """(radius, omega, grav) of the planet a grid is on."""
     from ..constants import GRAV, OMEGA, R_PLANET

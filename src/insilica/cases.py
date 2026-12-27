@@ -1950,3 +1950,83 @@ for _nm in ('earth10hzvwkdls2rmkbe', 'earth10hzvwkdls2wh30rmkbe'):
     _ph = PRESETS[_nm]['air']['physics']
     PRESETS[_nm + 'i'] = dict(PRESETS[_nm], ocean_init=lambda w: woa_ocean_ice(w, snow=(100.0, 30.0), cold=(271.35, 50.0), mean_columns=True),
                               air=dict(PRESETS[_nm]['air'], physics=dict(_ph, sea_snow=1.0, air_defs=list(_ph['air_defs']) + ['-DTFSEA=271.35', '-DICERAMP=1.0'])))
+
+
+# ---- Mars on the hybrid Earth's layers (#562, trial) ----
+# Terrain-following layers through the column's lowest 45% of its mass (Mars's day-time boundary layer is 5-10 km deep, about half a scale
+# height, where Earth's zone of 22% holds its 2 km), nine of them, finest at the ground (~160 m), and nine theta layers above
+MARS_H_FRAC = tuple(x / 0.45 for x in (0.095, 0.085, 0.07, 0.06, 0.045, 0.035, 0.025, 0.02, 0.015))   # top to bottom
+MARS_H_PE = (4.0, 9.0, 20.0, 40.0, 75.0, 125.0, 190.0, 270.0)       # Pa, the theta layers' edges in the start's profile
+
+
+def _mars_stars():
+    from .constants import MARS, air_props
+    kap = air_props(MARS['gases'], t_cp=MARS['t_cp'])['kappa']
+    return [float(round(float(mars_profile(p)) * (P0 / p) ** kap)) for p in MARS_H_PE]
+
+
+def mars_h_build(g):
+    """mars_build with the finer theta layers, its lowest 45% sliced into the terrain-following layers, each at the profile's own theta
+    (mars_build's lowest layer is one theta deep: sliced as it is, the zone would start mixed)."""
+    from .constants import MARS, air_props
+    from .hybrid import split
+    kap = air_props(MARS['gases'], t_cp=MARS['t_cp'])['kappa']
+    n = len(MARS_H_FRAC)
+    h, b, _, x = mars_build(g, mars_topo(g), _mars_stars())
+    H, T, _, _ = split(h, x['theta'], n, 0.45, MARS_H_FRAC)
+    p = np.cumsum(H, 0) * GRAV
+    pm = p - 0.5 * H * GRAV
+    L = H.shape[0]
+    for k in range(L - n - 1, L):
+        T[k] = mars_profile(np.maximum(pm[k], 0.5), g.lat) * (P0 / np.maximum(pm[k], 0.5)) ** kap
+    fl = 10.0 * MARS_PS / MARS['grav'] / MU_REF * MARS['grav'] / GRAV   # (the layer floor, in the builders' Earth-gravity masses)
+    e = H < fl
+    for k in range(L - 2, -1, -1):                                   # (an emptied layer at the theta of the air below it)
+        T[k] = np.where(e[k], np.maximum(T[k], T[k + 1]), T[k])
+    return np.where(e, fl, H), b, np.zeros((L, g.E)), dict(x, theta=T)
+
+
+def _mars_h():
+    m = PRESETS['mars']
+    st, n = _mars_stars(), len(MARS_H_FRAC)
+    ph = {k: v for k, v in m['air']['physics'].items() if k not in ('theta_stars', 'bl_mix')}
+    return dict(m, build=mars_h_build, wind_cap=2, flux_force=1, thin_skip=1, top_tau=5.0, top_mode=1,
+                air=dict(m['air'], hybrid=dict(n=n, top=0.45, frac=MARS_H_FRAC, tau=0.0, pgf=0, ref=None, mix=1),
+                         physics=dict(ph, theta_stars=st + [st[-1]] * n, bl_mix=0.0, sfc=1.0, z0_land=0.01, air_defs=['-DZRFV'])))
+
+
+PRESETS['mars_h'] = _mars_h()
+
+# ---- Saturn's polar hexagon, idealized (#562): one dry shallow-water layer with an eastward jet round the north pole ----
+SATURN_JET = dict(U=100.0, lat=78.0, width=1.5, Ld=2.5e6)    # m/s, degrees, degrees (Gaussian sigma), m (the deformation radius at the jet)
+
+
+def polar_jet(g, U, lat, width, Ld, noise=1e-3, seed=1, M=200000):
+    """One layer, u = U exp(-((phi - lat) / width)^2 / 2) in gradient balance: g dh/dphi = -u (f a + u tan phi), the mean depth outside the
+    jet (Ld f0)^2 / g. noise: white noise in the depth, a share of it, poleward of 60 degrees (its mean removed). Linear theory for the
+    default jet: wave 6 fastest, e-folding in 6.5 Saturn days (wave 7 in 6.9, wave 5 in 7.5)."""
+    a, Om, G = planet_of(g)
+    p0, w = math.radians(lat), math.radians(width)
+    H = (Ld * 2 * Om * math.sin(p0)) ** 2 / G
+    jet = lambda p: U * np.exp(-0.5 * ((np.asarray(p) - p0) / w) ** 2)
+    ph = np.linspace(-math.pi / 2, math.pi / 2 - 1e-6, M)
+    uu = jet(ph)
+    sl = -uu * (2 * Om * np.sin(ph) * a + np.tan(ph) * uu) / G
+    hz = H + np.concatenate([[0.0], np.cumsum(0.5 * (sl[1:] + sl[:-1]) * np.diff(ph))])
+    if hz.min() <= 0:
+        raise ValueError(f'the jet empties the layer ({hz.min():.0f} m at the pole): a larger Ld or a weaker, narrower jet')
+    h = np.interp(g.lat, ph, hz)
+    r = np.random.default_rng(seed).standard_normal(g.N) * (g.lat > math.pi / 3)
+    h = h + noise * H * (r - (g.lat > math.pi / 3) * np.sum(r * g.areaCell) / np.sum(g.areaCell * (g.lat > math.pi / 3)))
+    lat_e, _, en, _ = edge_east_north(g)
+    return h[None], np.zeros(g.N), (jet(lat_e) * en)[None]
+
+
+def _saturn_hex(**jet):
+    from .constants import SATURN
+    # (gravity waves near 800 m/s on cells of 550 km at n = 7: 225 s, halved per level)
+    return dict(build=lambda g: polar_jet(g, **dict(SATURN_JET, **jet)), dt=lambda n: 225.0 * 2.0 ** (7 - n), planet=dict(SATURN), visc4_U=5.0, tracer=False,
+                grid_turn=(25.0, 20.0))   # (the pole on ordinary cells, off every symmetry of the grid: no wavenumber favoured)
+
+
+PRESETS['saturn_hex'] = _saturn_hex()

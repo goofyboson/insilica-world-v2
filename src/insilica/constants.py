@@ -120,3 +120,6 @@ MARS = dict(radius=3.3895e6, omega=2 * math.pi / 88642.66, grav=3.721, day_s=887
             tilt=math.radians(25.19), ecc=0.0934, lam_peri=math.radians(250.87),
             gases=dict(co2=0.951, n2=0.0259, ar=0.0194, o2=0.0016), co2=0.951, n2o=0.0, ch4=0.0, t_cp=200.0, o3=3.0e-4)
 SOIL_DZ = (0.1, 0.2, 0.4, 0.8, 1.6, 3.2)
+
+# Saturn (#562): its mean radius, System III rotation (10 h 39 min 22 s) and gravity at 1 bar
+SATURN = dict(radius=5.8232e7, omega=2 * 3.141592653589793 / 38362.4, grav=10.44)

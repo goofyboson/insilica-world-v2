@@ -76,6 +76,9 @@ class World:
         self.planet = dict(PLANET, **{k: v for k, v in pl.items() if k in PLANET})
         self.grav = self.planet['grav']
         self.grid = gridmod.for_planet(gridmod.get(n), **self.planet)
+        turn = P.get('grid_turn', spec.get('grid_turn'))          # (#562) (degrees, about longitude): the grid's pentagons off the poles
+        if turn:
+            self.grid = gridmod.turned(self.grid, *turn)
         self.dg = DeviceGrid(self.grid)
         built = state if state is not None else spec['build'](self.grid)
         h, b, u = built[:3]
@@ -136,7 +139,7 @@ class World:
                 phys.setdefault('mu_bl', 1.0e4 / self.grav)
             phys = {k: (v(self.grid) if callable(v) else v) for k, v in phys.items()}     # e.g. θ* from the case
             if self.gas['defs']:                                                          # (#216) the air's own constants
-                phys.update(cp=self.gas['cp'], kappa=self.gas['kappa'], air_rd=self.gas['rd_col'], air_defs=list(self.gas['defs']),
+                phys.update(cp=self.gas['cp'], kappa=self.gas['kappa'], air_rd=self.gas['rd_col'], air_defs=list(self.gas['defs']) + list(phys.get('air_defs') or []),
                             air_cia=list(self.gas['rad']['cia']))                   # (#226) its radiation
             if self.gas_on:                                                               # (#217) the column records its moves
                 phys['air_defs'] = list(phys.get('air_defs') or []) + ['-DGASX']
@@ -292,6 +295,14 @@ class World:
         self.diss = self.sea.diss if self.sea is not None else cp.zeros(self.grid.E) if self.air else None
         if self.ground_drag and self.physics.cd is None:
             self.physics.cd = cp.zeros(self.grid.N)
+        self._bare = cp.ones(self.grid.N) if self.ground is not None and self.land is None else None   # (#562) bare ground everywhere, for the surface layer
+        # (#562) a world without air: what drives its flow, the winds eased toward the start's own over jet_tau s (0 = off), its waves with them;
+        # uref: the wind eased toward (the preset's jet)
+        self.jet = None
+        jt = P.get('jet_tau', spec.get('jet_tau', 0.0))
+        if not self.air and jt > 0:
+            ur = spec['uref'](self.grid) if spec.get('uref') is not None else u
+            self.jet = (cp.ElementwiseKernel('T r, T a', 'T u', 'u += a * (r - u)', 'jet_ease'), cp.asarray(np.asarray(ur, dtype=float)), 1.0 - np.exp(-self.dt / float(jt)))
         # the mountains' drag (V2-6b, #127): Lott & Miller (1997) from the sub-grid orography
         self.oro = None
         if self.air and self.physics.p['oro'] > 0:
@@ -401,6 +412,8 @@ class World:
         rec = self.recorder                                   # the ocean's forcing being recorded (spinup.Recorder)
         if self.dynamics:
             self.core.step(self.h, self.u, self.dt, self.nfast, self._Fm, theta=self.theta if self.air else None)
+            if self.jet is not None:                          # (#562)
+                self.jet[0](self.jet[1], self.jet[2], self.u)
             self.tr.mass_after(self.M, self._Fm, self._M1)
             # every tracer through the same launches (V2-5)
             moved = ([self.psi] if self.tracer else []) + ([self.theta] if self.air else [])
@@ -430,8 +443,9 @@ class World:
         elif self.ground_drag:                                    # (V2-7, #241) the ground's drag where there is no ocean
             g, i32, R, ph = self.dg, np.int32, self.dg.dtype.type, self.physics
             if ph.sfc:
+                # (#562) a world of bare ground (a ground column and no land mask) has the land's roughness, not a sea's
                 ph.surface(self.h, self.theta, self.Ts, self.u, q=self.q if self.moist else None,
-                           ice=self.ice if self.moist else None, land=self.land)
+                           ice=self.ice if self.moist else None, land=self.land if self.land is not None or self.ground is None else self._bare)
             else:
                 ph._speed(self.u)
                 ph.k['bulk_drag'](*grid_dims(g.N), (i32(g.N), i32(self.L), ph.par, ph.uabs, self.h, self.theta, self.Ts, ph.cd))

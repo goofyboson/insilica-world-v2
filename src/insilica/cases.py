@@ -1959,6 +1959,12 @@ MARS_H_FRAC = tuple(x / 0.45 for x in (0.095, 0.085, 0.07, 0.06, 0.045, 0.035, 0
 MARS_H_PE = (4.0, 9.0, 20.0, 40.0, 75.0, 125.0, 190.0, 270.0)       # Pa, the theta layers' edges in the start's profile
 
 
+# Pa, all of Mars's CO2 air, in the air and in the seasonal caps, as a global mean (the start has no frost). MARS_PS's 663 Pa left Viking's
+# pressure 11% low once the caps held what is measured (103 Pa of frost at Ls 0, the bulk-exchange Mars 25): the total is a start value every
+# Mars GCM sets by the landers' pressure; MarsMPAS starts with 2.85e16 kg for it (arXiv 2210.17430), 735 Pa over the planet
+MARS_H_CO2 = 735.0
+
+
 def _mars_stars():
     from .constants import MARS, air_props
     kap = air_props(MARS['gases'], t_cp=MARS['t_cp'])['kappa']
@@ -1973,6 +1979,7 @@ def mars_h_build(g):
     kap = air_props(MARS['gases'], t_cp=MARS['t_cp'])['kappa']
     n = len(MARS_H_FRAC)
     h, b, _, x = mars_build(g, mars_topo(g), _mars_stars())
+    h = h * (MARS_H_CO2 / float(np.sum(h.sum(0) * GRAV * g.areaCell) / np.sum(g.areaCell)))
     H, T, _, _ = split(h, x['theta'], n, 0.45, MARS_H_FRAC)
     p = np.cumsum(H, 0) * GRAV
     pm = p - 0.5 * H * GRAV

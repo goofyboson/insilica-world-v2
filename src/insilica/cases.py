@@ -1935,6 +1935,12 @@ for _a in ('earth10hzvwk05ouqclswms', 'earth10hzvwk05ouqclswmsz', 'earth10hzvwk0
 # (#555, trials) ... and the tidal mixing's energy spent once over the column, 0.3 of the internal tide's where it is made
 for _a in ('earth10hzvwk05ouqclswms', 'earth10hzvwk05ouqclswmso', 'earth10hzvwk05ouqclswmszo', 'earth10hzvwk05ouqclswmsv', 'earth10hzvwk05ouqclswmsvzo', 'earth10hzvwk05ouqclswmsvzqo'):
     PRESETS[_a + 't'] = dict(PRESETS[_a], tides=dict(q_it=0.3))
+# (#559, trial) with the cloud droplets' number by the wind over the sea (NWIND, the IFS's), after #560's fix of the moving layers
+_a = 'earth10hzvwk05ouqclswmsvzqot'
+PRESETS[_a + 'n'] = _rv(_a, phy=dict(air_defs=PRESETS[_a]['air']['physics']['air_defs'] + ['-DNWIND']))
+# (#561, trials) with the IFS's deep criterion (200 hPa of cloud) and the shallower plumes as shallow cumulus (#513, #517)
+for _a in ('earth10hzvwk05ouqclswmsvzqot', 'earth10hzvwk05ouqclswmsvzqotn', 'ridge_k05uqclswmsvzq'):
+    PRESETS[_a + 'd'] = _rv(_a, phy=dict(deep_dp=20000.0, ent_sh=2.0))
 # (#529, trials) and the cloud droplets' radius from their water and number (#421's re_nd; Martin et al. 1994), 100 / 300 per cm^3 over sea / land, not 10 um everywhere
 for _nm in ('earth10hzvwkdls2rmkbest', 'earth10hzvwkdls2wh30rmkbest', 'earth10hzjo'):
     _ph = PRESETS[_nm]['air']['physics']

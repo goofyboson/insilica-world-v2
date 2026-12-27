@@ -830,11 +830,12 @@ extern "C" __global__ void ocn_regrid(int N, int L, int K, const real* h, const 
   if (land && land[i] > (real)0.5) return;
   real D = 0, Z = 0;
   for (int k = 0; k < L; k++) D += h[(size_t)k * N + i];
-  for (int k = 0; k < K; k++) Z += zfix[k];
+  for (int k = 0; k < K && zfix; k++) Z += zfix[k];
   const real room = D - (L - K) * hmin;                         // what the fixed layers may hold, the rest at their floor
   const real s = room < Z ? fmax(room, K * hmin) / Z : (real)1;
   real F = 0;                                                    // the water passing up into layer k across its base
-  for (int k = 0; k < K; k++) {
+  // (#560: zfix NULL, between the mixings with regrid_mix: the fixed layers left as they are, only the moving layers' least thickness kept)
+  for (int k = 0; k < K && zfix; k++) {
     F = s * zfix[k] - h[(size_t)k * N + i] + F;
     wx[(size_t)k * N + i] = F;
   }

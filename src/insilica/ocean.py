@@ -361,8 +361,11 @@ class Ocean:
         if self.conv is not None:
             self._heat(1.0)
         cp.copyto(self.M, self._M1)
-        if self.K and (mix or not c['regrid_mix'] > 0):        # (#441) the fixed layers back to their thicknesses (regrid_mix: on the mixing step only)
-            self.k['ocn_regrid'](*grid_dims(g.N), (i32(g.N), i32(self.L), i32(self.K), self.h, self.zfix, R(c['hmin']), self._land(), self.wx, R(c['move_min'])))
+        # (#441) the fixed layers back to their thicknesses (regrid_mix: on the mixing step only, once a day; the moving layers' least thickness
+        # move_min every step all the same, #560: kept once a day, they pinched out between in the weakly stratified Weddell Sea and ran away, #528)
+        fixed = mix or not c['regrid_mix'] > 0
+        if self.K and (fixed or c['move_min'] > 0):
+            self.k['ocn_regrid'](*grid_dims(g.N), (i32(g.N), i32(self.L), i32(self.K), self.h, self.zfix if fixed else NULL, R(c['hmin']), self._land(), self.wx, R(c['move_min'])))
             if self._Tr is not None:                               # (#524) heat and salt by piecewise parabolas, the thickness and momentum as below
                 self.k['ocn_remap'](*grid_dims(g.N), (i32(g.N), i32(self.L), self.wx, self.h, self.T, self.S, self._Tn, self._Sn))
                 cp.copyto(self._Tr, self.T)

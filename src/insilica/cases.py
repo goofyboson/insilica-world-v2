@@ -2030,3 +2030,7 @@ def _saturn_hex(**jet):
 
 
 PRESETS['saturn_hex'] = _saturn_hex()
+# (#563, trials) and the deep updraft's own vertical speed (pw0, #356: Simpson & Wiggert 1969, the IFS's), 1 m/s at its cloud base: a plume passes the
+# thin cool layers above cloud base on its momentum, where it had stopped at the first and left the central Pacific's rain to whole saturated cells
+for _a in ('earth10hzvwk05ouqclswmsvzqotd', 'ridge_k05uqclswmsvzqd'):
+    PRESETS[_a + 'w'] = _rv(_a, phy=dict(pw0=1.0))

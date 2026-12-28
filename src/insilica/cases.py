@@ -2045,3 +2045,7 @@ for _a in ('earth10hzvwk05ouqclswmsvzqotd', 'ridge_k05uqclswmsvzqd'):
 # the year. Earth's alone: the ridge's planet keeps the haze
 _a = 'earth10hzvwk05ouqclswmsvzqotd'
 PRESETS[_a + 'a'] = _rv(_a, phy=dict(aero=lambda g: dict(zs=earth_land(g)[1]), air_defs=list(PRESETS[_a]['air']['physics']['air_defs']) + ['-DAERO=0.21644']))
+# (#581, trials) `m`: the unstable surface layer by Monin & Obukhov's similarity with the mixed layer's own gusts (-DMOST), without and with the aerosols
+for _a in ('earth10hzvwk05ouqclswmsvzqotd', 'earth10hzvwk05ouqclswmsvzqotda', 'ridge_k05uqclswmsvzqd'):
+    PRESETS[_a + 'm'] = _rv(_a, phy=dict(air_defs=list(PRESETS[_a]['air']['physics']['air_defs']) + ['-DMOST']))
+    PRESETS[_a + 'mx'] = _rv(_a, phy=dict(air_defs=list(PRESETS[_a]['air']['physics']['air_defs']) + ['-DMOST', '-DEXCZI']))   # and the thermals' moisture excess by the boundary layer's depth

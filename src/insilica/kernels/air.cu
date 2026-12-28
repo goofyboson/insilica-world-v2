@@ -2438,7 +2438,13 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
         const real us3 = sfc ? FPOW(fmax((real)0, ch[i] / rho * Ub), (real)1.5) : (real)0;
         const real Bk = fmax((real)0, (H + (real)AIR_VF * P.cp * Tsa * E) / (rho * P.cp));
         const real hb = (real)AIR_RD * Tsa / P.grav * log(ps / fmax(ps - P.grav * mu[bot], (real)1));
+#ifdef EXCZI
+        // (#581, compiled only when on) w_m's free convection over the boundary layer's depth, ~1 km at least (Holtslag & Boville 1993's h), not
+        // a thin bottom layer's ~130 m, which doubled the thermals' moisture excess
+        const real wm = cbrt(us3 + (real)0.28 * P.grav / Tsa * Bk * fmax(hb, (real)1000));
+#else
         const real wm = cbrt(us3 + (real)0.28 * P.grav / Tsa * Bk * hb);
+#endif
 #ifdef EXCONV
         // (#483, compiled only when on) the excess is the convective boundary layer's (Holtslag & Boville 1993 use it only where the surface's
         // buoyancy flux is upward): under a stable surface layer (night over land, warm air over cooler water) w_m is u* alone and 8.5 E / (rho u*)
@@ -3418,6 +3424,16 @@ extern "C" __global__ void cell_speed_perot(int N, const real* u, const int* cel
 // z0_land, its heat's a tenth of that. Stability by the bulk Richardson number from the virtual temperature difference;
 // the wind adds in quadrature the gusts of the free convection, 1.2 w* (Beljaars 1995), w* from the buoyancy flux through
 // the layer's depth, and bulk_gust (m/s) of the mesoscale. Out: cd, ch = rho C_D U, rho C_H U (kg/m^2/s) per cell.
+#ifdef MOST
+// (#581, compiled only when on) the unstable surface layer by Monin & Obukhov's similarity (Dyer 1974: phi_m = (1 - 16 zeta)^-1/4,
+// phi_h = (1 - 16 zeta)^-1/2; Paulson 1970's integrals; as the IFS and the bulk schemes) in place of Louis's (1979) fit in Ri, which over a
+// smooth sea in light winds gives a fifth to a quarter less heat and vapor
+__device__ __forceinline__ void most_psi(real z, real& m, real& h) {
+  const real y = sqrt(1 - 16 * z), x = sqrt(y);
+  h = 2 * log((real)0.5 * (1 + y));
+  m = 2 * log((real)0.5 * (1 + x)) + log((real)0.5 * (1 + y)) - 2 * atan(x) + (real)1.5707963267948966;
+}
+#endif
 extern "C" __global__ void surface_layer(int N, int L, const real* par, const real* uabs, const real* mu_in, const real* theta,
                                          const real* qv, const real* Ts, const real* ice, const real* land, real* cd, real* ch,
                                          const real* lc, const real* rainr) {
@@ -3456,7 +3472,12 @@ extern "C" __global__ void surface_layer(int N, int L, const real* par, const re
   }
 #endif
   real U = sqrt(uabs[i] * uabs[i] + G2), Cd = 1e-3, Ch = 1e-3;
+#ifdef MOST
+  real psm = 0, psh = 0;
+  for (int it = 0; it < 8; it++) {
+#else
   for (int it = 0; it < 4; it++) {
+#endif
     const real us = fmax(sqrt(Cd) * U, (real)1e-3);
     real z0, zh;
     if (isl) { z0 = lc ? lc[i] : P.z0_land; zh = (real)0.1 * z0; }        // (#132: the cover's)
@@ -3469,11 +3490,25 @@ extern "C" __global__ void surface_layer(int N, int L, const real* par, const re
     const real Ri = P.grav * zr * dthv / (Ta * U * U);
     real fm, fh;
     if (Ri > 0) { const real s = sqrt(1 + c * Ri); fm = 1 / (1 + 2 * b * Ri / s); fh = 1 / (1 + 3 * b * Ri * s); }
+#ifdef MOST
+    else {
+      const real ze = Ri * (lm - psm) * (lm - psm) / (lh - psh);  // z_r over the Obukhov length
+      real a0, a1, b0, b1;
+      most_psi(ze, a0, b0); most_psi(ze * z0 / zr, a1, b1); psm = a0 - a1;
+      most_psi(ze * zh / zr, a1, b1); psh = b0 - b1;
+      fm = lm / (lm - psm); fh = fm * lh / (lh - psh); fm *= fm;
+    }
+#else
     else { const real d = 1 + 3 * b * c * CdN * sqrt(zr / z0 * -Ri); fm = 1 - 2 * b * Ri / d; fh = 1 - 3 * b * Ri / d; }
+#endif
     Cd = CdN * fm; Ch = ChN * fh;
     // the buoyancy flux (m/s K) and the free convection's gusts through the layer's depth
     const real B = -Ch * U * dthv;
+#ifdef MOST
+    const real ws = B > 0 ? cbrt(P.grav / Ta * B * fmax(depth, (real)1000)) : (real)0;   // (the convection's depth is the mixed layer's, ~1 km (Beljaars 1995), not a thin bottom layer's)
+#else
     const real ws = B > 0 ? cbrt(P.grav / Ta * B * depth) : (real)0;
+#endif
     U = sqrt(uabs[i] * uabs[i] + G2 + (real)1.44 * ws * ws);
   }
   cd[i] = rho * Cd * U;

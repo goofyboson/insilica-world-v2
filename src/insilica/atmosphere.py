@@ -133,6 +133,11 @@ class AirPhysics:
                 dd = self.p['dust']
                 self.dust = self.lw.dust = Dust(dg, layers, self.par, dd['maps'], dd['optics'], self.lw.ng, self.sw.ng, defs=self.defs[1:])
 
+            if self.p.get('aero'):                                     # (#580) an aerosol climatology in place of the haze (with -DAERO)
+                from .radiation import Aerosol
+                self.lw.aero = Aerosol(dg, layers, self.par, self.p['aero'], self.lw.ng, self.sw.ng, defs=self.defs[1:])
+            assert bool(self.p.get('aero')) == any(str(x).startswith('-DAERO') for x in self.defs), 'aero and -DAERO go together'
+
     def _speed(self, u):
         """The surface's wind speed at cells from the bottom layer's edge winds, into self.uabs."""
         g, i32 = self.dg, np.int32
@@ -147,6 +152,8 @@ class AirPhysics:
         if self.lw is not None:
             if self.lw.dust is not None:                               # (#239) the dust at the season
                 self.lw.dust.update(t, mu)
+            if self.lw.aero is not None:                               # (#580) the aerosols of the month
+                self.lw.aero.update(t)
             co = self.cloudo if cw is not None else None
             self.lw(mu, theta, q, co, Ts, gx)
             self.sw(self.mode, t, interval, self.pos, self.swalb, co)

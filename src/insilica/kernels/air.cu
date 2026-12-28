@@ -3613,6 +3613,42 @@ extern "C" __global__ void dust_update(int N, int L, const real* par, const real
   dzmax[i] = fmax((real)10, 60 + 18 * sx - (32 + 18 * sx) * s4 - 8 * s4 * sl);
 }
 
+#ifdef AERO
+// (#580, compiled only when on: -DAERO) an aerosol climatology in place of the uniform haze, two modes (fine, coarse) with their own spectra
+// and heights (radiation.Aerosol). aer, rows x N: per shortwave band the fine mode's extinction, scattering and scattering x asymmetry, then
+// the coarse one's; the coarse mode's absorption per longwave band; each mode's share below each of 20 heights over the ground; and from
+// AER_F each sub-level's share of the two modes (written by lw_setup).
+#define AER_SW 10
+#define AER_LW 10
+#define AER_H 20
+#define AER_C (6 * AER_SW + AER_LW)
+#define AER_F (AER_C + 2 * AER_H)
+extern "C" __global__ void aero_update(int N, const real* par, const real* t, const float* tab, const real* frac, int NM, float* aer) {
+  const int i = blockIdx.x * blockDim.x + threadIdx.x, r = blockIdx.y;
+  if (i >= N) return;
+  const Par P = unpack(par);
+  real x = t[0] / P.year_s + (real)AERO;                           // the year's phase, AERO its value at the model's day 0
+  x -= floor(x);
+  int j = NM - 1;
+  for (int n = 0; n < NM; n++) if (frac[n] > x) { j = n - 1; break; }
+  const int j0 = (j + NM) % NM, j1 = (j0 + 1) % NM;
+  real d = frac[j1] - frac[j0], w = x - frac[j0];
+  if (d <= 0) d += 1;
+  if (w < 0) w += 1;
+  w = fmin(w / d, (real)1);
+  aer[(size_t)r * N + i] = (float)((1 - w) * tab[((size_t)j0 * AER_F + r) * N + i] + w * tab[((size_t)j1 * AER_F + r) * N + i]);
+}
+__device__ __forceinline__ real aer_below(const float* aer, int N, int i, int m, real z) {   // mode m's share below z (m over the ground)
+  const real H[AER_H + 1] = {0, 500, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000, 6000, 7000, 8000, 9000, 10000, 11000, 12000, 13000, 15000, 20000};
+  if (!(z > 0)) return 0;
+  if (z >= H[AER_H]) return 1;
+  int j = 0;
+  while (z > H[j + 1]) j++;
+  const real a = j ? (real)aer[(size_t)(AER_C + m * AER_H + j - 1) * N + i] : (real)0, b = aer[(size_t)(AER_C + m * AER_H + j) * N + i];
+  return a + (b - a) * (z - H[j]) / (H[j + 1] - H[j]);
+}
+#endif
+
 __device__ __forceinline__ int cloud_sub(int k, int L) { return k == L - 1 ? 1 : (k == 0 ? NSUB - 1 : 1); }
 extern "C" __global__ void lw_setup(int N, int L_in, const real* par, int NP, int NT, real lp0, real dlp, real t0, real dtt,
                                     const float* o3, int NO3, real o3lp0, real o3dlp, real co2, real n2o, real ch4, const real* gx,
@@ -3620,6 +3656,9 @@ extern "C" __global__ void lw_setup(int N, int L_in, const real* par, int NP, in
                                     const real* dzmax
 #ifdef DCORR
                                     , const float* z0ov
+#endif
+#ifdef AERO
+                                    , float* aer
 #endif
                                     ) {
   const int i = blockIdx.x * blockDim.x + threadIdx.x, k = blockIdx.y;
@@ -3671,6 +3710,20 @@ extern "C" __global__ void lw_setup(int N, int L_in, const real* par, int NP, in
     fast qs[NSUB], qm = 0, uas[NSUB];
     real pe[NSUB + 1];
     for (int j = 0; j <= NSUB; j++) pe[j] = pt + (k == 0 ? FT[j] : FE[j]) * (pbk - pt);
+#ifdef AERO
+    {
+      real zb = 0;                                                 // the layer's base over the ground, hydrostatic
+      for (int j = L - 1; j > k; j--) zb += (real)AIR_RD * pib[j] * th[j] / P.cp / P.grav * log(pb[j] / pb[j - 1]);
+      for (int m = 0; m < 2; m++) {
+        real lo = aer_below(aer, N, i, m, zb);
+        for (int j = NSUB - 1; j >= 0; j--) {
+          const real hi = pe[j] > 0 ? aer_below(aer, N, i, m, zb + (real)AIR_RD * Tiso / P.grav * log(pbk / pe[j])) : (real)1;
+          aer[(size_t)(AER_F + 2 * (k * NSUB + j) + m) * N + i] = (float)(hi - lo);
+          lo = hi;
+        }
+      }
+    }
+#endif
     for (int j = 0; j < NSUB; j++) {
       const int s = k * NSUB + j;
       const real a = pe[j], b = pe[j + 1], pm = a > 0 ? (b - a) / log(b / a) : (real)0.5 * b;
@@ -3747,7 +3800,11 @@ __device__ __forceinline__ fast mro_u(unsigned a, unsigned b, unsigned c, unsign
 extern "C" __global__ void lw_column(int N, int L_in, const real* par, int NG, const float* lk, const float* pg,
                                      int NP, int NT, int NTP, real tp0,
                                      const float* sub, const real* Ts, real* radf, const float* cia, const real* dtau, const float* dabs,
-                                     const real* seps) {
+                                     const real* seps
+#ifdef AERO
+                                     , const float* aer, const int* gband
+#endif
+                                     ) {
   const int i = blockIdx.x, g = threadIdx.x;
   // (#240: seps, the surface's own emissivity per cell, reflecting the rest; #241: with lw_refl, as eps_s's, so a world's frost does not
   // switch its surface's reflection on)
@@ -3819,6 +3876,9 @@ extern "C" __global__ void lw_column(int N, int L_in, const real* par, int NG, c
       // (V2-7, #239) dust's absorption, (1 - ssa) of its extinction (its scattering left out): the sub-level's share of the column's 9.3 um
       // absorption (read from sub here, not kept in shared memory, which in 64-bit is full)
       if (dtau) tau[s] += (fast)dtau[i] * (fast)sub[((size_t)s * NV + 13) * N + i] * dabs[g];
+#ifdef AERO
+      tau[s] += (fast)aer[(size_t)(6 * AER_SW + gband[g]) * N + i] * (fast)aer[(size_t)(AER_F + 2 * s + 1) * N + i];
+#endif
     }
     auto Bof = [&](fast T) -> fast {
       fast y = T - (fast)tp0;
@@ -3984,7 +4044,11 @@ extern "C" __global__ void sw_column(int N, int L_in, const real* par, int NG, c
                                      const float* sun, const float* ray, const float* hzf, const float* cssa,
                                      real tau550, real hssa, real hg, real inhom, const float* sub, int mode, const real* t, real interval,
                                      const real* pos, const real* alb, const float* cssa_i, const float* g_i, const real* cloudo, real* swf,
-                                     const float* cia, const real* dtau, const float* dext, const float* dssa, const float* dgg) {
+                                     const float* cia, const real* dtau, const float* dext, const float* dssa, const float* dgg
+#ifdef AERO
+                                     , const float* aer, const int* gband
+#endif
+                                     ) {
   const int i = blockIdx.x, g = threadIdx.x;
 #ifdef NL
   const int L = NL;
@@ -4102,8 +4166,15 @@ extern "C" __global__ void sw_column(int N, int L_in, const real* par, int NG, c
         tg += scia[s] * (C[0] + (C[NG] - C[0]) * sft[s]);
       }
       // the haze, or (V2-7, #239) the dust: its extinction per g-point times the sub-level's 9.3 um absorption, its own ssa and asymmetry
+#ifdef AERO
+      const float ff_ = aer[(size_t)(AER_F + 2 * s) * N + i], fc_ = aer[(size_t)(AER_F + 2 * s + 1) * N + i];
+      auto A_ = [&](int v) -> fast { return (fast)(aer[(size_t)(6 * gband[g] + v) * N + i] * ff_ + aer[(size_t)(6 * gband[g] + 3 + v) * N + i] * fc_); };
+      const fast th = A_(0), sa_ = A_(1), hw = th > 0 ? sa_ / th : (fast)0, hga = sa_ > 0 ? A_(2) / sa_ : (fast)0;
+      const fast tr = RAYF(ray[g] * sr[s]);
+#else
       const fast hw = dtau ? dssa[g] : (fast)hssa, hga = dtau ? dgg[g] : (fast)hg;
       const fast tr = RAYF(ray[g] * sr[s]), th = dtau ? dext[g] * sh[s] : (fast)tau550 * hzf[g] * sh[s];
+#endif
       const fast tt = tg + tr + th, sc = tr + hw * th;
       const fast ssa = tt > 0 ? fmin(sc / tt, (fast)(1 - 1e-6)) : (fast)0, ga = sc > 0 ? hga * hw * th / sc : (fast)0;
       sw_layer(tt, ssa, ga, mu0, cRd[s], cTd[s], cRs[s], cTs[s], cTdd[s]);

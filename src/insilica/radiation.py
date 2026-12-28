@@ -67,6 +67,49 @@ class Dust:
                                                        h, self.dtau, self.dzmax))
 
 
+class Aerosol:
+    """(#580) An aerosol climatology (tools/make_aerosol.py: MACv2, Kinne 2019) in place of the uniform haze: maps by month of the fine and
+    coarse modes' shortwave extinction, scattering and asymmetry per band, the coarse mode's longwave absorption, and each mode's vertical
+    profile, moved from heights above sea level to heights over the cells' ground (zs, m). Compiled in by -DAERO=<the year's phase at the
+    model's day 0>. Each radiation step aero_update (in the captured tick) sets the month; lw_setup spreads the modes over the sub-levels."""
+
+    def __init__(self, dg, layers, par, clim, lw_ng, sw_ng, defs=()):
+        from .grid import CACHE_DIR
+        d = np.load(CACHE_DIR / 'macv2' / 'aerosol_bands.npz')
+        h, zs = dg.host, np.maximum(np.asarray(clim['zs'], float), 0.0)
+        la, lo = d['lat'], d['lon']
+        y = np.clip(np.interp(np.degrees(np.arcsin(np.clip(h.pos[:, 2], -1, 1))), la, np.arange(len(la))), 0, len(la) - 1 - 1e-9)
+        x = ((np.degrees(np.arctan2(h.pos[:, 1], h.pos[:, 0])) - lo[0]) / (lo[1] - lo[0])) % len(lo)
+        y0, x0 = y.astype(int), x.astype(int) % len(lo)
+        fy, fx, x1 = y - y0, x - np.floor(x), (x0 + 1) % len(lo)
+        at = lambda c: (1 - fy) * ((1 - fx) * c[..., y0, x0] + fx * c[..., y0, x1]) + fy * ((1 - fx) * c[..., y0 + 1, x0] + fx * c[..., y0 + 1, x1])
+        H = np.concatenate([[0.0], d['ztop']])
+        def ground(c):                                             # month x height x N: the share below H over the ground, what the terrain holds left out
+            c = np.concatenate([np.zeros_like(c[:, :1]), c], 1)
+            def below(z):                                          # z (N,)
+                j = np.clip(np.searchsorted(H, z, side='right') - 1, 0, len(H) - 2)
+                n = np.arange(c.shape[2])
+                w = np.clip((z - H[j]) / (H[j + 1] - H[j]), 0, 1)
+                return c[:, j, n] * (1 - w) + c[:, j + 1, n] * w
+            b = below(zs)
+            return np.stack([(below(zs + z) - b) / np.maximum(1 - b, 1e-6) for z in H[1:]], 1)
+        nm, nb = len(d['day']), len(sw_ng)
+        sw = np.concatenate([at(d['sw_f']), at(d['sw_c'])], 1)     # band x (fine 3, coarse 3) x month x N
+        rows = np.concatenate([sw.reshape(6 * nb, nm, -1).transpose(1, 0, 2), at(d['lw_c']).transpose(1, 0, 2), ground(at(d['cum_f'])), ground(at(d['cum_c']))], 1)
+        assert rows.shape[1] == 110 and nb == len(lw_ng) == 10
+        self.dg, self.par, self.rows = dg, par, rows.shape[1]
+        self.tab = cp.asarray(np.ascontiguousarray(rows, dtype=np.float32))
+        self.frac = cp.asarray(d['day'] / 365.0)
+        self.aer = cp.zeros((self.rows + 8 * layers, dg.N), dtype=cp.float32)
+        self.sw_band, self.lw_band = (cp.asarray(np.repeat(np.arange(len(n)), n).astype(np.int32)) for n in (sw_ng, lw_ng))
+        self.k = dg.kernel('aero_update', 'air.cu', (f'-DNL={layers}',) + tuple(defs))
+
+    def update(self, t):
+        from .gpu import BLOCK
+        g, i32 = self.dg, np.int32
+        self.k(((g.N + BLOCK - 1) // BLOCK, self.rows), (BLOCK,), (i32(g.N), self.par, t, self.tab, self.frac, i32(len(self.frac)), self.aer))
+
+
 def o3_by_lat(lat, P):
     """(#498) Ozone mixing ratio per table pressure and cell (len(P) x N, float32): the AFGL standard atmospheres' profiles
     (tools/make_o3lat.py; Anderson et al. 1986) blended by latitude, the tropical one to 15 degrees, US standard at 45 (the
@@ -120,6 +163,7 @@ class Longwave:
             assert stat + self.shm <= 99 * 1024, 'lw_column: shared memory past the 99 KB a block can hold'
         self.ng = np.asarray(t['ng'])
         self.dust = None                                           # (V2-7, #239) a Dust, set by AirPhysics
+        self.aero = None                                           # (#580) an Aerosol, set by AirPhysics
         self.seps = None                                           # (#240) the surface's emissivity per cell, set by AirPhysics
 
     def __call__(self, mu, theta, q, cloudo, Ts, gx=None):
@@ -131,12 +175,12 @@ class Longwave:
                 (i32(g.N), i32(self.L), self.par, i32(self.NP), i32(self.NT), R(self.lp0), R(self.dlp), R(self.t0),
                  R(self.dtt), self.o3, i32(self.no3), R(self.lp0), R(self.dlp), *(R(x) for x in self.gases), gx if gx is not None else NULL, mu, theta,
                  q if q is not None else NULL, cloudo if cloudo is not None else NULL, R(HAZE_SCALE), i32(self.tmode), self.sub,
-                 self.dust.dzmax if self.dust is not None else NULL, *(() if self.z0ov is None else (self.z0ov,))))
+                 self.dust.dzmax if self.dust is not None else NULL, *(() if self.z0ov is None else (self.z0ov,)), *(() if self.aero is None else (self.aero.aer,))))
         self.k((g.N,), (self.block,), (i32(g.N), i32(self.L), self.par, i32(self.NG), self.logk, self.planck,
                                         i32(self.NP), i32(self.NT), i32(self.planck.shape[0]), R(self.tp0), self.sub, Ts,
                                         self.radf, self.cia if self.cia is not None else NULL,
                                         self.dust.dtau if self.dust is not None else NULL, self.dust.lw_abs if self.dust is not None else NULL,
-                                        self.seps if self.seps is not None else NULL), shared_mem=self.shm)
+                                        self.seps if self.seps is not None else NULL, *(() if self.aero is None else (self.aero.aer, self.aero.lw_band))), shared_mem=self.shm)
 
 
 SW_DATA = Path(__file__).resolve().parent / 'data' / 'sw_ktables.npz'
@@ -215,5 +259,6 @@ class Shortwave:
                                         R(self.haze[1]), R(self.haze[2]), R(self.inhom), self.lwm.sub, i32(mode), t, R(interval), pos, alb,
                                         self.cssa_i if self.cssa_i is not None else NULL, self.g_i if self.g_i is not None else NULL,
                                         cloudo if cloudo is not None else NULL, self.swf, self.cia if self.cia is not None else NULL,
-                                        *((du.dtau, du.sw_ext, du.sw_ssa, du.sw_g) if (du := self.lwm.dust) is not None else (NULL,) * 4)),
+                                        *((du.dtau, du.sw_ext, du.sw_ssa, du.sw_g) if (du := self.lwm.dust) is not None else (NULL,) * 4),
+                                        *(() if self.lwm.aero is None else (self.lwm.aero.aer, self.lwm.aero.sw_band))),
                shared_mem=self.shm)

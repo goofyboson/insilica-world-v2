@@ -2041,3 +2041,7 @@ PRESETS['saturn_hex'] = _saturn_hex()
 # thin cool layers above cloud base on its momentum, where it had stopped at the first and left the central Pacific's rain to whole saturated cells
 for _a in ('earth10hzvwk05ouqclswmsvzqotd', 'ridge_k05uqclswmsvzqd'):
     PRESETS[_a + 'w'] = _rv(_a, phy=dict(pw0=1.0))
+# (#580, trial) `a`: MACv2's aerosols (Kinne 2019) by place, month and height in place of the uniform haze; day 0 is the March equinox, day 79 of
+# the year. Earth's alone: the ridge's planet keeps the haze
+_a = 'earth10hzvwk05ouqclswmsvzqotd'
+PRESETS[_a + 'a'] = _rv(_a, phy=dict(aero=lambda g: dict(zs=earth_land(g)[1]), air_defs=list(PRESETS[_a]['air']['physics']['air_defs']) + ['-DAERO=0.21644']))

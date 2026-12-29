@@ -2053,3 +2053,4 @@ for _a in ('earth10hzvwk05ouqclswmsvzqotd', 'earth10hzvwk05ouqclswmsvzqotda', 'r
 for _a in ('earth10hzvwk05ouqclswmsvzqotd', 'earth10hzvwk05ouqclswmsvzqotda', 'ridge_k05uqclswmsvzqd'):
     PRESETS[_a + 'h'] = _rv(_a, phy=dict(air_defs=list(PRESETS[_a]['air']['physics']['air_defs']) + ['-DICEHD=1.0']))
     PRESETS[_a + 'hk'] = _rv(_a + 'h', hyb=dict(dsc=0.23))
+    PRESETS[_a + 'hkw'] = _rv(_a + 'hk', phy=dict(pw0=1.0))   # and the deep updraft's own vertical speed (#563)

@@ -186,6 +186,7 @@ class World:
                 self.hyb.sc = float(hyb.get('sc', 0.0))           # (#354) the top-down mixing from the boundary layer's top's cooling
                 self.hyb.ent = float(hyb.get('ent', 0.0))         # (#354) the entrainment at its top, Lock's A
                 self.hyb.sc_cloud = int(hyb.get('sc_cloud', 0))   # (#355) sc driven by the cloud top's in-cloud cooling
+                self.hyb.dsc = float(hyb.get('dsc', 0.0))         # (#586) decoupled cloud layers' own cloud-top mixing, Lock's A
                 self.hyb.inv = float(hyb.get('inv', 0.0))         # (#405) entrainment through the reconstructed inversion
                 self.hyb.lcl = float(hyb.get('lcl', 0.0))         # (#391) a cumulus-topped layer's eddies stop at its cloud base
                 self.hyb.lockcu = int(hyb.get('lockcu', 0))       # (#514) Lock's entrainment off under cumulus (with lcl)

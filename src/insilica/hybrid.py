@@ -25,6 +25,8 @@ class Hybrid:
         self.inv = 0.0                                # (#405) entrainment through an inversion reconstructed inside its layer: Lock's A (0: off)
         self.cg = 0.0                                 # (#414) Holtslag & Boville's non-local transport in the zone's mixing (0: off)
         self.lockcu = 0                               # (#514) no Lock entrainment at a cumulus-topped layer's cloud base (needs lcl > 0)
+        self.kd = None
+        self.dsc = 0.0                                # (#586) decoupled cloud layers' own cloud-top mixing (hyb_dsc): Lock's entrainment A (0: off)
         self.lcl = 0.0                                # (#391) a cumulus-topped layer's eddies stop at cloud base: the depth above it that counts as cumulus-topped (m; 0: off)
         self.relax = 1.0                              # (the share of the way back to the shares each step; 1: all)
         self.multi = 0                                # (#474) slabs past their donor taken from the layers beyond (Courant > 1)
@@ -49,6 +51,11 @@ class Hybrid:
         self.kmu(*grid_dims(g.E), (i32(g.N), i32(g.E), i32(self.L), i32(self.n), R(w.dt), w.h, self.cx, g.eI, g.eJ, w.u, self.dissm))
         w.core.k['vmix_heat'](*grid_dims(g.N), (i32(g.N), i32(self.L), w.h, self.dissm, g.cellEdge, g.le, g.de, g.areaCell, R(self.grav),
                                                 R(w.core.cpa), R(w.core.kap), R(P0), w.theta))
+        if self.dsc > 0 and w.moist and w.cw is not None and ph.qrk is not None:
+            if self.kd is None:
+                self.kd, self.wes = g.kernel('hyb_dsc', 'hybrid.cu'), cp.zeros(g.N)          # (wes: the largest entrainment rate, m/s)
+            self.kd(*grid_dims(g.N), (i32(g.N), i32(self.L), i32(self.n), R(self.grav), R(self.cp), R(self.kappa), R(P0), R(w.gas['rd']), R(w.dt),
+                                      R(3 * self.floor), R(self.dsc), w.h, w.theta, w.q, w.cw, self.hbl, ph.qrk, ph.cloudo, self.wes))
 
     def remap(self, h, theta, q=None, cw=None):
         """Theta, vapor and cloud water moved (in place); self.wx the mass moved up across each interface, for Layers.exchange."""

@@ -384,6 +384,76 @@ extern "C" __global__ void hyb_mix(int N, int L, int n, real grav, real cp, real
   for (int k = k0; k <= bot; k++) theta[(size_t)k * N + i] = th[k] + dth;
 }
 
+// (#586, dsc) Decoupled cloud layers' own mixing (Lock et al. 2000's types II and IV): a liquid cloud layer above the surface-driven boundary
+// layer cools from its top, and that stirs it and takes in the air above, wherever it lies. hyb_mix does this only for the boundary layer's top
+// layer inside the zone, so the trades' cumulus-fed sheets just above the zone (#584) got neither. For every layer j holding liquid cloud (cover f
+// > 0.02), its base above hbl (or the zone's top layer, whose upper interface hyb_mix leaves closed): the in-cloud cooling dF = -qrk / max(f, 0.1), at
+// most 100 W/m^2 (#355's); a parcel of its air at theta_l, cooled by dF / (rho cp V), sinks through the layers below while it is the denser; over that
+// depth z_ml V^3 = g / theta dF / (rho cp) z_ml and K = 0.85 kappa V z^2 / z_ml (1 - z / z_ml)^(1/2); at its top w_e = dsc V^3 / (z_ml g dtheta_v / theta_v),
+// Lock's A 0.23; both times f (#500). Theta, vapor and cloud water, implicit and conserved, between the layers holding more than `thin` kg/m^2
+// (the floored ones between them are passed over); the column's enthalpy kept over the layers mixed. The winds are not mixed here
+extern "C" __global__ void hyb_dsc(int N, int L, int n, real grav, real cp, real kappa, real p0, real rd, real dt, real thin, real dsc,
+                                   const real* h, real* theta, real* q, real* cw, const real* hbl, const real* qrk, const real* cov, real* wes) {
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i >= N) return;
+  real mu[LMAX], th[LMAX], pib[LMAX], zi[LMAX + 1], pe[LMAX + 1], tv[LMAX], c[LMAX];
+  int t[LMAX], m = 0;                                                       // (the layers with mass, from the top)
+  pe[0] = 0;
+  for (int k = 0; k < L; k++) { mu[k] = h[(size_t)k * N + i]; th[k] = theta[(size_t)k * N + i]; pe[k + 1] = pe[k] + grav * mu[k]; }
+  hyb_exner(L, mu, grav, cp, kappa, p0, pib);
+  zi[L] = 0;
+  for (int k = L - 1; k >= 0; k--) {
+    const real T = th[k] * pib[k] / cp;
+    zi[k] = zi[k + 1] + (pe[k] > 0 ? rd * T / grav * log(pe[k + 1] / pe[k]) : rd * T / grav * (real)10);
+    tv[k] = th[k] * (1 + (real)0.61 * q[(size_t)k * N + i]);
+  }
+  for (int k = 0; k < L; k++) if (mu[k] > thin) { t[m] = k; c[m] = 0; m++; }
+  bool any = false; real wmax = 0;
+  for (int a = 1; a < m; a++) {
+    const int j = t[a];
+    const real f = cov[(size_t)j * N + i], liq = cov[(size_t)(3 * L + 3 + j) * N + i], cool = -qrk[(size_t)j * N + i];
+    const bool own = zi[j + 1] > hbl[i];
+    if (!(f > (real)0.02) || !(liq > (real)0.5) || !(cool > 0) || !(own || j == L - n)) continue;
+    const real dF = fmin((real)100, cool / fmax(f, (real)0.1)), fs = fmin((real)1, f);
+    const real rho = (real)0.5 * (pe[j] + pe[j + 1]) / (rd * th[j] * pib[j] / cp), w3 = grav / th[j] * dF / (rho * cp);   // (V^3 / z_ml)
+    const real qv = q[(size_t)j * N + i], ql = cw[(size_t)j * N + i] / fmax(f, (real)0.1);
+    if (own) {
+      const real V0 = cbrt(w3 * (zi[j] - zi[j + 1]));
+      const real tp = (th[j] - (real)2.5e6 * ql / pib[j]) * (1 + (real)0.61 * (qv + ql)) - dF / (rho * cp * V0);
+      int b = a;
+      while (b + 1 < m && tp < tv[t[b + 1]]) b++;
+      const real zb = zi[t[b] + 1], zml = zi[j] - zb, V = cbrt(w3 * zml);
+      for (int e = a; e < b; e++) {                                         // (the interface between t[e] and t[e + 1])
+        const real zz = zi[t[e] + 1] - zb, K = (real)0.85 * (real)0.4 * V * zz * zz / zml * sqrt(fmax((real)0, 1 - zz / zml));
+        c[e] += fs * rho * rho * K / ((real)0.5 * (mu[t[e]] + mu[t[e + 1]]));
+      }
+    }
+    const real dtv = fmax((real)0.5, tv[t[a - 1]] - tv[j]), we = fmin((real)0.05, dsc * w3 * th[j] / (grav * dtv));
+    c[a - 1] += fs * rho * we; wmax = fmax(wmax, fs * we); any = true;
+  }
+  if (wes) wes[i] = wmax;
+  if (!any) return;
+  c[m - 1] = 0;
+  real E0 = 0, E1 = 0, W = 0;
+  for (int a = 0; a < m; a++) E0 += mu[t[a]] * pib[t[a]] * th[t[a]];
+  for (int v = 0; v < 3; v++) {
+    real* X = v == 0 ? theta : v == 1 ? q : cw;
+    real bb[LMAX], d[LMAX];
+    for (int a = 0; a < m; a++) {
+      const real up = a > 0 ? dt * c[a - 1] : (real)0;
+      bb[a] = mu[t[a]] + up + dt * c[a]; d[a] = mu[t[a]] * X[(size_t)t[a] * N + i];
+      if (a > 0) { const real r = up / bb[a - 1]; bb[a] -= r * up; d[a] += r * d[a - 1]; }
+    }
+    real x = 0;
+    for (int a = m - 1; a >= 0; a--) {
+      x = (d[a] + dt * c[a] * x) / bb[a];
+      if (c[a] > 0 || (a > 0 && c[a - 1] > 0)) { X[(size_t)t[a] * N + i] = x; if (v == 0) th[t[a]] = x; }
+    }
+  }
+  for (int a = 0; a < m; a++) { const real y = mu[t[a]] * pib[t[a]]; E1 += y * th[t[a]]; if (c[a] > 0 || (a > 0 && c[a - 1] > 0)) W += y; }
+  for (int a = 0; a < m; a++) if (c[a] > 0 || (a > 0 && c[a - 1] > 0)) theta[(size_t)t[a] * N + i] = th[t[a]] + (E0 - E1) / W;
+}
+
 // The winds' eddy diffusion on the edges with the cells' exchange coefficients (their mean), implicit, momentum conserving; the kinetic
 // energy it removes to diss (J/m^2 at the edge, booked as heat by vmix_heat)
 extern "C" __global__ void hyb_mix_u(int N, int E, int L, int n, real dt, const real* h, const real* cx, const int* eI, const int* eJ,

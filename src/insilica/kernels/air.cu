@@ -2135,6 +2135,12 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
         const real De = rei[k] / (real)0.649519e-6;
         vi = (real)0.01 * ((real)0.0047 * De * De + (real)0.0678 * De) * pow((real)(5e4 / (AIR_RD * 253.15)) / (pm / (AIR_RD * Tk)), (real)0.54);
       }
+#ifdef ICEHD
+      // (#586, compiled only when on: -DICEHD=<factor>) the ice's fall speed from its in-cloud content, 3.29 (rho q_i)^0.16 m/s (Heymsfield & Donner
+      // 1990; so in WRF's WSM3, Hong et al. 2004, and in LMDZ, there times 0.8): 0.5 m/s at 0.01 g/m^3, 1.1 at 1 g/m^3; thick anvils empty faster
+      // than thin cirrus, where v_ice gave both one speed
+      if (f > (real)1e-6 && cl[k] > 0) vi = (real)ICEHD * (real)3.29 * pow(pm / (AIR_RD * Tk) * cl[k] / f, (real)0.16);
+#endif
       // kk_auto (#395): a warm cloud's water becomes drizzle at Khairoutdinov & Kogan (2000)'s 1350 l^2.47 N^-1.79 (l in-cloud kg/kg, N droplets
       // per cm^3; fitted to LES of stratocumulus drizzle), not c_auto's ~1e-3 /s once l passes q_auto: DYCOMS-II's deck (~0.4 g/kg in-cloud,
       // N ~70) drizzled 1.1-1.3 mm/day under it, its latent heat warming the boundary layer ~35 W/m2, where the LES and the flight had none

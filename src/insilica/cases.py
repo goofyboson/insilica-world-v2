@@ -2049,3 +2049,7 @@ PRESETS[_a + 'a'] = _rv(_a, phy=dict(aero=lambda g: dict(zs=earth_land(g)[1]), a
 for _a in ('earth10hzvwk05ouqclswmsvzqotd', 'earth10hzvwk05ouqclswmsvzqotda', 'ridge_k05uqclswmsvzqd'):
     PRESETS[_a + 'm'] = _rv(_a, phy=dict(air_defs=list(PRESETS[_a]['air']['physics']['air_defs']) + ['-DMOST']))
     PRESETS[_a + 'mx'] = _rv(_a, phy=dict(air_defs=list(PRESETS[_a]['air']['physics']['air_defs']) + ['-DMOST', '-DEXCZI']))   # and the thermals' moisture excess by the boundary layer's depth
+# (#586, #587, trials) `h`: the ice's fall speed by its content (Heymsfield & Donner 1990, -DICEHD); `k`: and decoupled cloud layers' own mixing (dsc 0.23, Lock's A)
+for _a in ('earth10hzvwk05ouqclswmsvzqotd', 'earth10hzvwk05ouqclswmsvzqotda', 'ridge_k05uqclswmsvzqd'):
+    PRESETS[_a + 'h'] = _rv(_a, phy=dict(air_defs=list(PRESETS[_a]['air']['physics']['air_defs']) + ['-DICEHD=1.0']))
+    PRESETS[_a + 'hk'] = _rv(_a + 'h', hyb=dict(dsc=0.23))

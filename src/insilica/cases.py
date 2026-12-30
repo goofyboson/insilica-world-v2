@@ -2054,3 +2054,5 @@ for _a in ('earth10hzvwk05ouqclswmsvzqotd', 'earth10hzvwk05ouqclswmsvzqotda', 'r
     PRESETS[_a + 'h'] = _rv(_a, phy=dict(air_defs=list(PRESETS[_a]['air']['physics']['air_defs']) + ['-DICEHD=1.0']))
     PRESETS[_a + 'hk'] = _rv(_a + 'h', hyb=dict(dsc=0.23))
     PRESETS[_a + 'hkw'] = _rv(_a + 'hk', phy=dict(pw0=1.0))   # and the deep updraft's own vertical speed (#563)
+    PRESETS[_a + 'hkc'] = _rv(_a + 'hk', hyb=dict(lcl=300.0, lockcu=1))   # (#591) and under cumulus the eddies stop at cloud base, with no cloud-top entrainment there (#391, #514)
+PRESETS['earth10hzvwk05ouqclswmsvzqotdamhkc'] = _rv('earth10hzvwk05ouqclswmsvzqotdahkc', phy=dict(air_defs=list(PRESETS['earth10hzvwk05ouqclswmsvzqotdahkc']['air']['physics']['air_defs']) + ['-DMOST']))

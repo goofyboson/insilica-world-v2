@@ -2066,3 +2066,6 @@ for _s, _k in (('i', {}), ('ia', dict(alb_ramp=1.0))):
     PRESETS['earth10hzvwk05ouqclswmsvzqotdahkc' + _s] = dict(_rv('earth10hzvwk05ouqclswmsvzqotdahkc', phy=dict(sea_snow=1.0, snow_start=1.0, air_defs=list(_ph['air_defs']) + ['-DTFSEA=271.35', '-DICERAMP=1.0'], **_k)),
                                                             ocean_init=lambda w: woa_ocean_ice(w, snow=(100.0, 30.0), cold=(271.35, 50.0), mean_columns=True))
 PRESETS['earth10hzvwk05ouqclswmsvzqotdahkciag'] = _rv('earth10hzvwk05ouqclswmsvzqotdahkcia', phy=dict(cb_cap=0.03, air_defs=list(PRESETS['earth10hzvwk05ouqclswmsvzqotdahkcia']['air']['physics']['air_defs']) + ['-DSHCAP']))   # (#597) both
+# (#599) and the clouds' liquid share as satellite lidar finds it (-DHUPH, Hu et al. 2010); its RIDGE
+PRESETS['earth10hzvwk05ouqclswmsvzqotdahkciagu'] = _rv('earth10hzvwk05ouqclswmsvzqotdahkciag', phy=dict(air_defs=list(PRESETS['earth10hzvwk05ouqclswmsvzqotdahkciag']['air']['physics']['air_defs']) + ['-DHUPH']))
+PRESETS['ridge_k05uqclswmsvzqdhkcgu'] = _rv('ridge_k05uqclswmsvzqdhkcg', phy=dict(air_defs=list(PRESETS['ridge_k05uqclswmsvzqdhkcg']['air']['physics']['air_defs']) + ['-DHUPH']))

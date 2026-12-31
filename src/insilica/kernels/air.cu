@@ -2139,7 +2139,7 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
         vi = (real)0.01 * ((real)0.0047 * De * De + (real)0.0678 * De) * pow((real)(5e4 / (AIR_RD * 253.15)) / (pm / (AIR_RD * Tk)), (real)0.54);
       }
 #ifdef ICEHD
-      // (#586, compiled only when on: -DICEHD=<factor>) the ice's fall speed from its in-cloud content, 3.29 (rho q_i)^0.16 m/s (Heymsfield & Donner
+      // (#587, compiled only when on: -DICEHD=<factor>) the ice's fall speed from its in-cloud content, 3.29 (rho q_i)^0.16 m/s (Heymsfield & Donner
       // 1990; so in WRF's WSM3, Hong et al. 2004, and in LMDZ, there times 0.8): 0.5 m/s at 0.01 g/m^3, 1.1 at 1 g/m^3; thick anvils empty faster
       // than thin cirrus, where v_ice gave both one speed
       if (f > (real)1e-6 && cl[k] > 0) vi = (real)ICEHD * (real)3.29 * pow(pm / (AIR_RD * Tk) * cl[k] / f, (real)0.16);
@@ -2645,7 +2645,10 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
 #ifdef SHCAP
         // (#521, compiled only when on) Grant (2001)'s cap for the shallow cumulus only (shal_, #517): the subcloud layer's equilibrium sets a
         // shallow cloud's base mass flux (the UM's and the IFS's shallow closures), while a deep plume keeps its buoyancy closure (the IFS's CAPE)
-        if (shal_ && P.cb_cap > 0 && P.hyb_n > 0 && ws_r > 0 && rho_r > 0 && ptd_ < pcb_ && pcb_ < ps) {
+        // (#597) none over a surface that does not heat the air (ws_r 0; it had been uncapped there, as DRYW's thermals are not): in a well-mixed zone
+        // A / rise has a rise near 0, so the plume took the subcloud mass's whole share each step (~430 kg/m^2, 0.4 kg/m^2/s against the ~0.02 of
+        // observed trade cumulus) day and night: 8% of the columns carried 65% of the globe's convective mass
+        if (shal_ && P.cb_cap > 0 && P.hyb_n > 0 && rho_r > 0 && ptd_ < pcb_ && pcb_ < ps) {
 #else
         if (P.cb_cap > 0 && P.hyb_n > 0 && ws_r > 0 && rho_r > 0 && ptd_ < pcb_ && pcb_ < ps) {
 #endif

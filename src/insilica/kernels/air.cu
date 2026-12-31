@@ -1798,7 +1798,9 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
     const real zr_ = fmax((real)10, (real)0.1 * dp_);
 #endif
     const real nu_ = (real)1.5e-5 / us_;
+#ifndef COARE   // (its roughness is the vapor's already, #601)
     kex *= log(zr_ / ((real)0.40 * nu_)) / log(zr_ / ((real)0.62 * nu_));
+#endif
   }
 #else
   const real kex = rough * (P.bulk_c > 0 || sfc ? bulk : P.k_evap * (1 + uabs[i] / P.u0));
@@ -3521,7 +3523,13 @@ extern "C" __global__ void surface_layer(int N, int L, const real* par, const re
     real z0, zh;
     if (isl) { z0 = lc ? lc[i] : P.z0_land; zh = (real)0.1 * z0; }        // (#132: the cover's)
     else {
+#ifdef COARE
+      // (#601, compiled only when on: -DCOARE) the sea's roughness for heat and vapor as measured (COARE 3.0, Fairall et al. 2003):
+      // min(1.15e-4, 5.5e-5 Rr^-0.6) m, Rr = z0 u* / nu; (recalled: the source could not be reached to check it); the smooth surface's 0.40 nu / u* (else) falls with the wind and holds the sea's vapor back
+      const real zs = (real)0.011 * us * us / P.grav + (real)0.11 * nu / us, zsh = fmin((real)1.15e-4, (real)5.5e-5 * pow(zs * us / nu, (real)-0.6));
+#else
       const real zs = (real)0.011 * us * us / P.grav + (real)0.11 * nu / us, zsh = (real)0.40 * nu / us;
+#endif
       z0 = (1 - fice) * zs + fice * (real)1e-3; zh = (1 - fice) * zsh + fice * (real)1e-4;
     }
     const real lm = log(zr / z0), lh = log(zr / zh);

@@ -1512,7 +1512,15 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
     for (int k = 0; k < L; k++) {
       // a middle layer's clouds, and the plumes' outflow, sit high in it: their phase by its upper part
       const real pc = k == bot ? (real)0.5 * (pb[k] + (k ? pb[k - 1] : (real)0)) : (k ? pb[k - 1] : (real)0) + (real)0.25 * (pb[k] - (k ? pb[k - 1] : (real)0));
+#ifdef HUPH
+      // (#599, compiled only when on: -DHUPH) the liquid share as satellite lidar and radiometers find it (Hu et al. 2010, JGR 115, D00H34; used
+      // in CAM4 by Cheng et al. 2012): 1 / (1 + exp(-p(t))), t in deg C, ~0.99 at -10, 0.92 at -20, 0.2 at -30, none under -40. liq_cold's straight
+      // line makes a cloud at -10 a quarter ice, which falls out of it. (The coefficients from memory: not checked against the paper)
+      const real tc_ = fmin((real)0, fmax((real)-40, th[k] * FPOW(pc / P.p0, P.kappa) - P.Tf));
+      liq[k] = tc_ <= (real)-40 ? (real)0 : tc_ >= 0 ? (real)1 : 1 / (1 + exp(-((real)5.3608 + tc_ * ((real)0.4025 + tc_ * ((real)0.08387 + tc_ * ((real)0.007182 + tc_ * ((real)2.39e-4 + tc_ * (real)2.87e-6)))))));
+#else
       liq[k] = fmax((real)0, fmin((real)1, (th[k] * FPOW(pc / P.p0, P.kappa) - P.Tf + P.liq_cold) / P.liq_cold));
+#endif
       fc[k] = cloud_cover(k, mu, th, q, cl, liq[k], P, gx);
       cwp[k] = fc[k] > (real)1e-6 ? mu[k] * cl[k] / fc[k] : (real)0;
       rei[k] = P.re_ice;

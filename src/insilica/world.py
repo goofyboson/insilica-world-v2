@@ -154,6 +154,7 @@ class World:
             self.theta = cp.asarray(np.asarray(extra['theta'], dtype=float))
             self.Ts = cp.asarray(np.asarray(extra['Ts'], dtype=float))
             self.time = cp.zeros(1)
+            self.k_cmt = self.dg.kernel('cmt_edge', 'layers.cu') if self.physics.cmt else None
             self.STATE = World.STATE + ('theta', 'Ts', 'time')
             if self.gas_on:                               # (#217) each gas's mole fraction per layer, starting uniform
                 self.gx = cp.stack([cp.full((self.L, self.grid.N), float(self.physics.p.get(k, v))) for k, v in GAS_TRACERS])
@@ -506,6 +507,11 @@ class World:
                 self.sea.accumulate(self.dt, self.physics.evap, self.physics.rain, self.ice, self.mouth)
             if self.L > 1:
                 self.core.exchange(self.physics.wx, self.h, self.u, self.M, self.psi, theta=self.theta)
+                if self.air and self.physics.cmt:          # (#596) and convection's own momentum transport, its kinetic energy to heat
+                    c, g, i32, R = self.core, self.dg, np.int32, self.dg.dtype.type
+                    self.k_cmt(*grid_dims(g.E), (i32(g.N), i32(g.E), i32(self.L), self.physics.wx[self.L:], self.h, self.theta, g.eI, g.eJ, R(self.physics.cmt),
+                                                 R(self.grav), R(c.kap), R(P0), R(c.kap * c.cpa), self.u, self.diss))
+                    c.k['vmix_heat'](*grid_dims(g.N), (i32(g.N), i32(self.L), self.h, self.diss, g.cellEdge, g.le, g.de, g.areaCell, R(self.grav), R(c.cpa), R(c.kap), R(P0), self.theta))
                 if self.hyb is not None:                   # (H1, #349) the terrain-following layers' shares restored, with their air's theta,
                     self.hyb.remap(self.h, self.theta, self.q if self.moist else None, self.cw if self.moist else None)   # vapor, water, wind
                     self.core.exchange(self.hyb.wx, self.h, self.u, self.M, self.psi, theta=self.theta, visc=False, plm=self.hyb.plm > 0)

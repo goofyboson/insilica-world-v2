@@ -86,7 +86,8 @@ class AirPhysics:
             if mean_sun else cp.zeros(1)
         self.pos = cp.asarray(dg.host.pos)
         z = lambda *s: cp.zeros(s)
-        self.uabs, self.wx, self.olr, self.sw_abs, self.stored = z(N), z(max(layers - 1, 1), N), z(N), z(N), z(N)
+        self.cmt = next((float(str(d)[6:]) for d in self.p.get('air_defs') or () if str(d).startswith('-DCMT=')), 0.0)   # (#596) convection's momentum transport: its pressure coefficient
+        self.uabs, self.wx, self.olr, self.sw_abs, self.stored = z(N), z(2 * layers if self.cmt else max(layers - 1, 1), N), z(N), z(N), z(N)   # (with it rows L + j: the plumes' mass)
         # compiled for this many layers: the column's arrays then fit in registers, not local memory (V2-5)
         self.defs = (f'-DNL={layers}',) + tuple(self.p.get('air_defs') or ()) + (('-DRHC',) if self.p.get('rhc_top', 0) > 0 else ())   # (#451: compiled only when on)   # (#216: the air's constants)
         self.k = {n: dg.kernel(n, 'air.cu', self.defs) for n in ('air_column', 'advance_time', 'cell_speed', 'cell_speed_perot', 'hs_column', 'surface_layer', 'frost_mass', 'bulk_drag', 'ground_stress')}

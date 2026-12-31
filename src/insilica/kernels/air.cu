@@ -2426,8 +2426,15 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
   // mass that would remove the buoyancy there is d / (-d(theta_p)/dp) / g; a share 1 - exp(-dt/tau_conv) of it moves per
   // step (a Betts-Miller-style relaxation; the one convective constant). ----
   real mc = 0, Scg = 0;                          // (Scg: the plumes' snow that reaches the ground)
+#ifdef CMT
+  real wcm[LMAX];                                // (#596) the plumes' own mass through each interface: what they add to wxo, downdrafts apart (to wx's rows L + j, for cmt_edge)
+  for (int j = 0; j + 1 < L; j++) wcm[j] = wxo[j];
+#endif
   real qss_r = 0, ex_r = -1, ws_r = 0, rho_r = 0;  // (the root's saturation and the thermals' excess, w* and density: for the shallow plume)
   if (flash) flash[i] = 0;
+#ifdef CMT
+  for (int j = 0; j + 1 < L; j++) wx[(size_t)(L + j) * N + i] = 0;
+#endif
   if (moist && P.theta_star > 0) {
     real pi_ = 0;
     for (int k = 0; k < bot; k++) pi_ += P.grav * mu[k];     // the bottom layer's top
@@ -2951,6 +2958,9 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
             if (md > 0 && thd_ < th[s_]) {
               move_mass(L, P, mu, th, q, pib, s_, bot, md, th[s_], thd_, q[s_], qd_, cloudy ? cl : (real*)0);
               for (int j = s_; j < bot; j++) wxo[j] -= md;
+#ifdef CMT
+              for (int j = s_; j < bot; j++) wcm[j] -= md;
+#endif
               const real e_ = md * fmax((real)0, ev);
               R -= e_;
               Rc -= e_;
@@ -3104,6 +3114,9 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
         }
       }
     }
+#ifdef CMT
+    for (int j = 0; j + 1 < L; j++) wx[(size_t)(L + j) * N + i] = fmax((real)0, wxo[j] - wcm[j]);
+#endif
     // cu_sub (#146): the air the plumes took out of the mixed layer is replaced by the cumulus layer's, sinking between the clouds (their
     // compensating subsidence at cloud base: in BOMEX the subcloud layer takes in about the cloud-base mass flux, Siebesma et al. 2003), so
     // the mixed layer stays at its condensation level and takes back the vapor the shallow plume left above it; the slice from the

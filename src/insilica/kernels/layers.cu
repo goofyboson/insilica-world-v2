@@ -649,6 +649,49 @@ extern "C" __global__ void xch_edge(int N, int E, int L, const real* wx, const r
   if (diss) diss[e] = (real)0.5 * (k0 - k1) + nu4dt * v4;
 }
 
+// (#596) Convection's momentum transport (Gregory, Kershaw & Inness 1997; in CAM3 Richter & Rasch 2008): the plumes carry the wind of the air
+// they took in, the air sinking between them the wind above, so the flux across an interface beyond the net mass's (xch_edge's) is
+// M (u_c - u), u the layer's above it (the upstream one of the sinking air). mc: the plumes' mass through each interface this step (kg/m^2, L - 1 x N;
+// at an edge its cells' mean). Upward through each layer the plume mixes with it: the mass it gains, and Tiedtke's turbulent exchange,
+// 0.75e-4 /m; across each interface the pressure field about it turns its wind by cu of the change in u (0.7 in Gregory et al.). The sinking air's
+// wind implicit, from the top down: any M is stable. Column momentum exact; the kinetic energy it takes goes to diss (J/m^2) for vmix_heat.
+extern "C" __global__ void cmt_edge(int N, int E, int L, const real* mc, const real* h, const real* theta, const int* eI, const int* eJ, real cu,
+                                    real grav, real kappa, real p0, real rd, real* u, real* diss) {
+  LOOP1(e, E)
+  real he[LMAX], uk[LMAX], M[LMAX], F[LMAX], pm[LMAX];
+  real p = 0, k0 = 0, any = 0;
+  for (int k = 0; k < L; k++) {
+    he[k] = (real)0.5 * (h[(size_t)k * N + eI[e]] + h[(size_t)k * N + eJ[e]]);
+    uk[k] = u[(size_t)k * E + e];
+    M[k] = k + 1 < L ? (real)0.5 * (mc[(size_t)k * N + eI[e]] + mc[(size_t)k * N + eJ[e]]) : (real)0;   // through the layer's lower interface
+    any += M[k];
+    pm[k] = p + (real)0.5 * grav * he[k];
+    p += grav * he[k];
+    k0 += he[k] * uk[k] * uk[k];
+  }
+  if (!(any > 0)) { diss[e] = 0; return; }
+  real uc = uk[L - 1];
+  for (int k = L - 1; k > 0; k--) {               // up through layer k, then across its upper interface into k - 1
+    const real up = M[k - 1], in = M[k];
+    F[k - 1] = 0;
+    if (!(up > 0)) { uc = uk[k - 1]; continue; }
+    if (up > in) uc = (in * uc + (up - in) * uk[k]) / up;
+    const real T = (real)0.5 * (theta[(size_t)k * N + eI[e]] + theta[(size_t)k * N + eJ[e]]) * pow(pm[k] / p0, kappa);
+    uc += (1 - exp((real)-0.75e-4 * he[k] * rd * T / pm[k])) * (uk[k] - uc);
+    uc += cu * (uk[k - 1] - uk[k]);
+    F[k - 1] = up * uc;
+  }
+  F[L - 1] = 0;
+  real k1 = 0, ab = 0, fb = 0;                     // (the interface above's sinking mass times the wind it brings, and the plumes' flux there)
+  for (int k = 0; k < L; k++) {
+    const real un = (he[k] * uk[k] + F[k] - fb + ab) / (he[k] + M[k]);
+    u[(size_t)k * E + e] = un;
+    k1 += he[k] * un * un;
+    ab = M[k] * un; fb = F[k];
+  }
+  diss[e] = (real)0.5 * (k0 - k1);
+}
+
 // ---- Interfacial stress (decision #39): turbulent momentum exchange between neighbouring layers. ----
 // The stress across the interface below layer k is tau = c (u_k - u_{k+1}); it decelerates each layer as tau / h,
 // so a thick layer barely feels it while a layer thinning toward its floor is locked to the layer next to it. Over a

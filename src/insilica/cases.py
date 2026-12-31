@@ -2069,3 +2069,6 @@ PRESETS['earth10hzvwk05ouqclswmsvzqotdahkciag'] = _rv('earth10hzvwk05ouqclswmsvz
 # (#599) and the clouds' liquid share as satellite lidar finds it (-DHUPH, Hu et al. 2010); its RIDGE
 PRESETS['earth10hzvwk05ouqclswmsvzqotdahkciagu'] = _rv('earth10hzvwk05ouqclswmsvzqotdahkciag', phy=dict(air_defs=list(PRESETS['earth10hzvwk05ouqclswmsvzqotdahkciag']['air']['physics']['air_defs']) + ['-DHUPH']))
 PRESETS['ridge_k05uqclswmsvzqdhkcgu'] = _rv('ridge_k05uqclswmsvzqdhkcg', phy=dict(air_defs=list(PRESETS['ridge_k05uqclswmsvzqdhkcg']['air']['physics']['air_defs']) + ['-DHUPH']))
+# (#600) and the rain-out rate refitted to CERES' global cloud effect (c_auto 1.15e-3 -> 1.5e-3); its RIDGE
+PRESETS['earth10hzvwk05ouqclswmsvzqotdahkciaguk'] = _rv('earth10hzvwk05ouqclswmsvzqotdahkciagu', phy=dict(c_auto=1.5e-3))
+PRESETS['ridge_k05uqclswmsvzqdhkcguk'] = _rv('ridge_k05uqclswmsvzqdhkcgu', phy=dict(c_auto=1.5e-3))

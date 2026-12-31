@@ -717,7 +717,7 @@ class World:
         if name == 'ice':
             return self.ice / self.physics.p['rho_ice']             # m
         if name == 'albedo':                                         # (#238) the surface's, as the shortwave last took it
-            return self.physics.swalb if getattr(self.physics, 'swalb', None) is not None else cp.full(g.N, self.physics.p['alb'])
+            return self.physics.swalb[:g.N] if getattr(self.physics, 'swalb', None) is not None else cp.full(g.N, self.physics.p['alb'])
         if name == 'frost':
             return self.frost if getattr(self, 'frost', None) is not None else cp.zeros(g.N)   # kg/m² (V2-7, #236)
         if name == 'rh':

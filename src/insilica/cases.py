@@ -2056,3 +2056,9 @@ for _a in ('earth10hzvwk05ouqclswmsvzqotd', 'earth10hzvwk05ouqclswmsvzqotda', 'r
     PRESETS[_a + 'hkw'] = _rv(_a + 'hk', phy=dict(pw0=1.0))   # and the deep updraft's own vertical speed (#563)
     PRESETS[_a + 'hkc'] = _rv(_a + 'hk', hyb=dict(lcl=300.0, lockcu=1))   # (#591) and under cumulus the eddies stop at cloud base, with no cloud-top entrainment there (#391, #514)
 PRESETS['earth10hzvwk05ouqclswmsvzqotdamhkc'] = _rv('earth10hzvwk05ouqclswmsvzqotdahkc', phy=dict(air_defs=list(PRESETS['earth10hzvwk05ouqclswmsvzqotdahkc']['air']['physics']['air_defs']) + ['-DMOST']))
+# (#595, trials) and the poles' ice: March's sea ice and its snow at the start, the sea freezing at seawater's point, sea ice darkening only near melting (#470,
+# #526), the ice sheets started under their firn's snow (#222); `ia` with the land's snow darkening within 1 K of freezing too, not over 10 K
+_ph = PRESETS['earth10hzvwk05ouqclswmsvzqotdahkc']['air']['physics']
+for _s, _k in (('i', {}), ('ia', dict(alb_ramp=1.0))):
+    PRESETS['earth10hzvwk05ouqclswmsvzqotdahkc' + _s] = dict(_rv('earth10hzvwk05ouqclswmsvzqotdahkc', phy=dict(sea_snow=1.0, snow_start=1.0, air_defs=list(_ph['air_defs']) + ['-DTFSEA=271.35', '-DICERAMP=1.0'], **_k)),
+                                                            ocean_init=lambda w: woa_ocean_ice(w, snow=(100.0, 30.0), cold=(271.35, 50.0), mean_columns=True))

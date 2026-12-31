@@ -1698,6 +1698,9 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
   real alb = fsee * alb_i + (1 - fsee) * alb0;
   if (fro) alb += (P.alb_frost - alb) * fmin((real)1, m_fr / P.frost_cover);   // (#236) the frost's
   if (swalb) swalb[i] = alb;
+#ifdef SEAZEN
+  if (swalb) swalb[(size_t)N + i] = (1 - fsee) * (isl ? pcov : (real)1);     // (#595) the cell's open water: its beam's albedo follows the sun (sw_column)
+#endif
   // (V2-7, #240) the surface's emissivity: the frost's where it lies (its hemisphere's), the ground's elsewhere; for the next radiation
   // step it also reflects the rest of the longwave reaching it (seps: lw_column, Kirchhoff)
   real eps_i = P.eps_s;
@@ -4241,6 +4244,11 @@ extern "C" __global__ void sw_column(int N, int L_in, const real* par, int NG, c
     fast Ad[NSMAX + 1], As[NSMAX + 1], etop[LMAX], ebot[LMAX];
     auto add = [&](const fast* Rd, const fast* Td, const fast* Rs, const fast* Ts, const fast* Tdd, fast* absk, fast& surf) -> fast {
       Ad[NS] = a; As[NS] = a;
+#ifdef SEAZEN
+      // (#595, compiled only when on) open water reflects the direct beam by the sun's height, 0.037 / (1.1 mu^1.4 + 0.15) (Taylor, Edwards,
+      // Glew, Hignett & Slingo 1996, as ECMWF's IFS and the Met Office's models), 0.030 overhead, 0.065 at 30 degrees, 0.19 at 6; the scattered light keeps P.alb
+      As[NS] = a + (fast)alb[(size_t)N + i] * ((fast)0.037 / ((fast)1.1 * (fast)powf((float)mu0, 1.4f) + (fast)0.15) - (fast)P.alb);
+#endif
       for (int s = NS - 1; s >= 0; s--) {
         const fast den = 1 / (1 - Ad[s + 1] * Rd[s]);
         Ad[s] = Rd[s] + Td[s] * Td[s] * Ad[s + 1] * den;

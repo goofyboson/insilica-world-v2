@@ -126,7 +126,7 @@ class AirPhysics:
             self.lw = Longwave(dg, layers, self.par, defs=self.defs[1:], cia=cia, tables=tset, **{k: self.p[k] for k in ('co2', 'n2o', 'ch4', 'tmode') if k in self.p})
             self.sw = Shortwave(dg, layers, self.par, self.lw, **({'inhom': self.p['cloud_inhom']} if 'cloud_inhom' in self.p else {}),
                                 ice_re=self.p['re_ice'] if self.p.get('ice_sw', 0) > 0 else None, defs=self.defs[1:], cia=cia, tables=tset)
-            self.swalb = cp.full(N, self.p['alb'])
+            self.swalb = cp.full(N * (1 + ('-DSEAZEN' in self.defs)), self.p['alb'])   # (#595: SEAZEN's second row, the cell's open water)
             self.lw.seps = self.seps                                   # (#240) the surface's emissivity per cell, or None
             if self.p.get('dust'):                                     # (V2-7, #239) a planet's prescribed dust
                 from .radiation import Dust

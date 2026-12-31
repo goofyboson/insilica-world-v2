@@ -3182,7 +3182,13 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
       real qs, dqs;
       layer_cap(k, mu, th[k], P, qs, dqs);
       if (!(rc_ * qs > q[k])) continue;
+#ifdef ZMEVAP
+      // (#598, compiled only when on: -DZMEVAP=<ke>) CAM's own rate for the plumes' rain in the layers above cloud base (zm_conv_evap, Sundqvist 1988):
+      // ke (1 - q / q_s) sqrt(F) per kg of air, F the cell's mean flux. The IFS's rate (below, else) is its subcloud layer's, on 5% of the cell
+      real ev = (real)ZMEVAP * fmax((real)0, 1 - q[k] / qs) * sqrt(Fc) * mu[k];
+#else
       real ev = P.revap_area * (real)5.44e-4 * (rc_ * qs - q[k]) * pow(sqrt(pm / psf) / (real)5.09e-3 * Fc / P.revap_area, (real)0.577) * mu[k];
+#endif
       ev = fmin(ev, fmin(Fc, (rc_ * qs - q[k]) * mu[k] / dt / (1 + P.Lv / pib[k] * dqs)));
       q[k] += ev * dt / mu[k];
       th[k] -= P.Lv * ev * dt / (mu[k] * pib[k]);

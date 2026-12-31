@@ -338,19 +338,22 @@ def test_earth_budget(record):
            + ', '.join(f'{x:+.1f}' for x in sb) + ' K', 'bias within ±1 K; rms ≤ 4 K; each 10° band 40°S–40°N within ±2.5 K', oks,
            title='SST the coupled year\'s sea surface against WOA23 (V2-7b, SPEC #311)')
 
-    # OBSERVED SEA (V2-7b, SPEC #311): from the same state, the air over WOA23's annual surface (the sea's mixed layer relaxed to it each
-    # day, a 2-day scale), 30 days to adjust and a year measured: the air's own errors apart from the ocean's (#287). The tropical sea's
+    # OBSERVED SEA (V2-7b, SPEC #311): from the same state, the air over WOA23's monthly surface (#595, owner 2026-12-30: 'yes use monthly'; its annual mean before;
+    # straight lines between mid-month values that keep each month's mean, by the world's own date; the sea's mixed layer relaxed to it each day, a 2-day scale), 30 days to adjust and a year measured: the air's own errors apart from the ocean's (#287). The tropical sea's
     # evaporation and the relative humidity there at 2 m (#420; before it the bottom layer's at the surface's pressure), the cloud effect on sunlight over the
     # stratocumulus seas (California, Peru, Namibia) and in 10° bands against CERES EBAF Ed2.8 (2001–2013, tools/ceres_cre.py, over the
     # same cells), and the rain's 10° bands against GPCP. Limits agreed after the first numbers (#305, #311): evaporation 3.5–4.5 mm/day,
     # relative humidity 0.75–0.85, the stratocumulus seas' cloud effect within 15 W/m² of CERES, each rain band 50°S–50°N within 30%, since #547 (owner) within 20% and 10% on average
     # (the bands' cloud effects reported)
     P_, bot = w.physics.p, L - 1
-    Tobs, mR, rr = cp.asarray(np.nan_to_num(woa) + 273.15), cp.asarray(sm), 1 - np.exp(-0.5)
+    node = np.load(Path(__file__).resolve().parent / 'data' / f'woa23_sst_monthly_n{EARTH_N}.npz')['node'].astype(float)
+    sm = ~land & np.isfinite(node[0])
+    Tobs, mR, rr = cp.asarray(np.nan_to_num(node) + 273.15), cp.asarray(sm), 1 - np.exp(-0.5)
 
     def relax():
-        T0 = w.sea.T[0]
-        T0[...] = cp.where(mR, T0 + rr * (Tobs - T0), T0)
+        x = ((79 / 365 + float(w.time[0]) / P_['year_s']) % 1) * 12 - 0.5      # (months from mid-January; the run's time 0 is the March equinox)
+        i, T0 = int(np.floor(x)), w.sea.T[0]
+        T0[...] = cp.where(mR, T0 + rr * ((1 - x + i) * Tobs[i % 12] + (x - i) * Tobs[(i + 1) % 12] - T0), T0)
     for _ in range(30):
         w.step(day)
         relax()
@@ -406,7 +409,7 @@ def test_earth_budget(record):
     rhlt = av(rhl, trop)
     rbo = {i: zr[i] / ro['bands'][i] - 1 for i in mid}
     oko = 3.5 <= ev <= 4.5 and 0.75 <= rht <= 0.85 and abs(scm - sco) <= 15 and all(abs(x) <= 0.20 for x in rbo.values()) and np.mean([abs(x) for x in rbo.values()]) <= 0.10
-    record('OBSERVED SEA', f'a year over WOA23\'s annual surface after 30 days (relaxed daily): tropical sea 10°S–10°N evaporation '
+    record('OBSERVED SEA', f'a year over WOA23\'s monthly surface after 30 days (relaxed daily): tropical sea 10°S–10°N evaporation '
            f'{ev:.2f} mm/day, the relative humidity at 2 m there {rht:.2f} (the bottom layer\'s own {rhlt:.2f}); cloud effect on sunlight over the stratocumulus seas '
            f'{scm:+.1f} W/m² (CERES {sco:+.1f}), in 10° bands 60°S–60°N over the sea ' + ', '.join(f'{x:+.0f} ({y:+.0f})' for x, y in swb)
            + ' W/m²; rain, 10° bands 50°S–50°N ' + ', '.join(f'{100 * rbo[i]:+.0f}%' for i in mid)

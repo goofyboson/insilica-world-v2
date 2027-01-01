@@ -2078,3 +2078,7 @@ for _a in ('earth10hzvwk05ouqclswmsvzqotdahkciaguk', 'ridge_k05uqclswmsvzqdhkcgu
     # (#601) the longwave's clouds overlap as the shortwave's (lw_mro, #442), and snow as white as measured: 0.83 cold (Dome C and the South Pole's
     # summers), 0.70 melting (CICE's 0.10 visible and 0.15 near-infrared less), where 0.80 and 0.55 stood
     PRESETS[_a + 'cw'] = _rv(_a + 'c', phy=dict(lw_mro=1.0, alb_snow=0.83, alb_snow_melt=0.70))
+    # (#602) the wind's stirring of the mixed layer at Niiler & Kraus's m = 1.25 (Kato & Phillips's tank; #67 took Gaspar's 0.5 in the two-layer
+    # ocean, where 1.25 changed little): at 0.5 the summer's mixed layers were 11 m at 50-60 N (WOA23 ~17) and 19 m at 60-50 S (~58)
+    if PRESETS[_a].get('ocean'):
+        PRESETS[_a + 'cwk'] = dict(PRESETS[_a + 'cw'], ocean=dict(PRESETS[_a + 'cw']['ocean'], m_kt=1.25))

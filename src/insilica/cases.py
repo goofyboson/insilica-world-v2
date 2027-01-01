@@ -2075,3 +2075,6 @@ PRESETS['ridge_k05uqclswmsvzqdhkcguk'] = _rv('ridge_k05uqclswmsvzqdhkcgu', phy=d
 # (#601) and the sea's exchange by Obukhov's profiles (-DMOST, #577) with COARE 3.0's roughness for heat and vapor (-DCOARE); its RIDGE
 for _a in ('earth10hzvwk05ouqclswmsvzqotdahkciaguk', 'ridge_k05uqclswmsvzqdhkcguk'):
     PRESETS[_a + 'c'] = _rv(_a, phy=dict(air_defs=list(PRESETS[_a]['air']['physics']['air_defs']) + ['-DMOST', '-DCOARE']))
+    # (#601) the longwave's clouds overlap as the shortwave's (lw_mro, #442), and snow as white as measured: 0.83 cold (Dome C and the South Pole's
+    # summers), 0.70 melting (CICE's 0.10 visible and 0.15 near-infrared less), where 0.80 and 0.55 stood
+    PRESETS[_a + 'cw'] = _rv(_a + 'c', phy=dict(lw_mro=1.0, alb_snow=0.83, alb_snow_melt=0.70))

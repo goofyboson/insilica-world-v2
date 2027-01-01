@@ -2072,3 +2072,6 @@ PRESETS['ridge_k05uqclswmsvzqdhkcgu'] = _rv('ridge_k05uqclswmsvzqdhkcg', phy=dic
 # (#600) and the rain-out rate refitted to CERES' global cloud effect (c_auto 1.15e-3 -> 1.5e-3); its RIDGE
 PRESETS['earth10hzvwk05ouqclswmsvzqotdahkciaguk'] = _rv('earth10hzvwk05ouqclswmsvzqotdahkciagu', phy=dict(c_auto=1.5e-3))
 PRESETS['ridge_k05uqclswmsvzqdhkcguk'] = _rv('ridge_k05uqclswmsvzqdhkcgu', phy=dict(c_auto=1.5e-3))
+# (#601) and the sea's exchange by Obukhov's profiles (-DMOST, #577) with COARE 3.0's roughness for heat and vapor (-DCOARE); its RIDGE
+for _a in ('earth10hzvwk05ouqclswmsvzqotdahkciaguk', 'ridge_k05uqclswmsvzqdhkcguk'):
+    PRESETS[_a + 'c'] = _rv(_a, phy=dict(air_defs=list(PRESETS[_a]['air']['physics']['air_defs']) + ['-DMOST', '-DCOARE']))

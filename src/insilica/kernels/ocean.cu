@@ -971,7 +971,11 @@ extern "C" __global__ void ocn_hspread(int N, int L, const real* h, real* T, con
 extern "C" __global__ void ocn_hmix(int N, int L, const real* h, real* T, real* S, real* hml, const real* taum, const real* qns,
                                     const real* qfw, const real* qsun, real grav, real alpha, real alpha2, real beta, real S_ref,
                                     real alpha_ref, real rho_w, real cw, real m_kt, real n_kt, real hml_min, real hmax, real dTmin,
-                                    real R, real z1, real z2, real dt, real kv0, const real* land, real ml_sub, const real* kvf) {
+                                    real R, real z1, real z2, real dt, real kv0, const real* land, real ml_sub, const real* kvf
+#ifdef KTDEC
+                                    , const real* kdec
+#endif
+                                    ) {
   LOOP1(i, N)
   if (land && land[i] > (real)0.5) return;
   const real kv = kvf ? kv0 * kvf[i] : kv0;                      // (kv_lat: the internal waves' latitude dependence)
@@ -984,9 +988,17 @@ extern "C" __global__ void ocn_hmix(int N, int L, const real* h, real* T, real* 
   const real T0 = T[i], S0 = S[i];
   const int kb = nb < L ? nb : L - 1;
   const real us = sqrt(taum[i] / rho_w), us3 = us * us * us;
+#ifdef KTDEC
+  // (#603, kt_decay, compiled only when on: -DKTDEC) the wind's stirring dies off below the surface over the Ekman depth's share u* / (kt_decay |f|) (Oberhuber 1993, eq. 28, with
+  // 1 / kappa = 2.5 and m 1.25, as MOM6's bulk mixed layer); without it the stirring reaches any depth undiminished
+  const real dk = kdec[i] / fmax(us, (real)1e-6);
+#define STIR(z_) (us3 * exp(-dk * (z_)))
+#else
+#define STIR(z_) us3
+#endif
   const real ga = grav * expand(T0, q);
   const real Bns = ga * qns[i] / (rho_w * cw) + grav * beta * S_ref * qfw[i] / rho_w, Bsw = ga * qsun[i] / (rho_w * cw);
-  const real P = kt_energy(h0, us3, kt_buoy(h0, Bns, Bsw, R, z1, z2), m_kt, n_kt);
+  const real P = kt_energy(h0, STIR(h0), kt_buoy(h0, Bns, Bsw, R, z1, z2), m_kt, n_kt);
   const real db = buoy(T0, S0, q) - buoy(T[(size_t)kb * N + i], S[(size_t)kb * N + i], q);
   real hn = h0;
   // (#527) the layer the mixed layer ends in (kp, its share f0 inside): its own water below hml, from its mean less the mixed share at the surface's
@@ -1019,10 +1031,10 @@ extern "C" __global__ void ocn_hmix(int N, int L, const real* h, real* T, real* 
     hn = h0 + P / (h0 * fmax(db, grav * alpha_ref * dTmin)) * dt;
   } else {
     real lo = hml_min, hi = h0;
-    if (kt_energy(lo, us3, kt_buoy(lo, Bns, Bsw, R, z1, z2), m_kt, n_kt) > 0)
+    if (kt_energy(lo, STIR(lo), kt_buoy(lo, Bns, Bsw, R, z1, z2), m_kt, n_kt) > 0)
       for (int it = 0; it < 50; it++) {
         const real mid = (real)0.5 * (lo + hi);
-        if (kt_energy(mid, us3, kt_buoy(mid, Bns, Bsw, R, z1, z2), m_kt, n_kt) > 0) lo = mid; else hi = mid;
+        if (kt_energy(mid, STIR(mid), kt_buoy(mid, Bns, Bsw, R, z1, z2), m_kt, n_kt) > 0) lo = mid; else hi = mid;
       }
     hn = lo;
   }

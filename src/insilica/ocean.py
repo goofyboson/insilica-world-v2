@@ -22,7 +22,7 @@ import math
 import cupy as cp
 import numpy as np
 
-from .constants import GRAV
+from .constants import GRAV, OMEGA
 from .gpu import NULL, grid_dims
 from .layers import Layers
 from .transport import Transport
@@ -34,7 +34,7 @@ OCEAN = dict(depth=4000.0, h_mixed=100.0, h_thermo=600.0, T_thermo=293.15, T_dee
              interface_stress=5.0e-4, thin=2.0, walls=(), sw_R=0.58, sw_z1=0.35, sw_z2=23.0, land_drag=1.0, bed=None, bed_min=50.0, shelf=50.0, h_layers=None,
              kappa_d=0.0, dwf=0.0, kappa_h=0.0, fw_local=0.0, eos_currents=0.0, interface_cd=0.0, ri_b=0.0, T_classes=None, classes_top=1.0, reach=0.0, h_ent=0.0, shelf_bed=0.0,
              ice_drift=0.0, ice_turn=25.0, ice_hmax=4.0, sw_up=0.0, det_class=0.0, S_classes=None, ek_depth=0.0,
-             zfix=None, kv=0.0, hml0=50.0, hml_min=10.0, regrid_mix=0.0, iso_T=None, iso_S=None, iso_top=1.0, fw_floor=10.0, kappa_gm=0.0, barriers=(), fine_n=0, remap_ppm=0.0, neutral=0.0, munk=0.0, gm_full=0.0, ml_sub=0.0, move_min=0.0, kv_lat=0.0)   # (V2-7c, #441) the hybrid ocean: the top layers' fixed thicknesses (m; None: off), the interior's
+             zfix=None, kv=0.0, hml0=50.0, hml_min=10.0, regrid_mix=0.0, iso_T=None, iso_S=None, iso_top=1.0, fw_floor=10.0, kappa_gm=0.0, barriers=(), fine_n=0, remap_ppm=0.0, neutral=0.0, munk=0.0, gm_full=0.0, ml_sub=0.0, move_min=0.0, kv_lat=0.0, kt_decay=0.0)   # (V2-7c, #441) the hybrid ocean: the top layers' fixed thicknesses (m; None: off), the interior's
              # vertical diffusivity (m^2/s), the mixed layer's starting depth and its least (m)   # crossing the interior interfaces (V2-6d, #163: mixing m2/s, deep-water formation), mixing along the layers (#164, m2/s), fresh water with its volume (#165); sea-ice drift (V2-6e, #185: the wind's share, its turn in degrees, the thickness that stops convergence in m); all off
 
 
@@ -198,7 +198,10 @@ class Ocean:
             self.hml, self.T0m = cp.full(N, float(c['hml0'])), cp.zeros(N)
             # (kv_lat) the interior's diffusion by latitude, the breaking internal waves' (Henyey, Wright & Flatte 1986; Gregg et al. 2003), in MOM6's form
             # (MOM_bkgnd_mixing.F90, HENYEY_IGW_BACKGROUND, N0 / 2 Omega = 20): 1 at 30 degrees, 0.24 at 5, at least 0.01 at the equator
-            self.kvf = None
+            self.kvf, self.kdec = None, None
+            if c['kt_decay'] > 0:                              # (#603) the wind's stirring falls off as exp(-kt_decay |f| z / u*) (Oberhuber 1993)
+                self.kdec = cp.asarray(c['kt_decay'] * 2 * getattr(dg.host, 'omega', OMEGA) * np.abs(np.clip(dg.host.pos[:, 2], -1, 1)))
+                self.k['ocn_hmix'] = dg.kernel('ocn_hmix', 'ocean.cu', ('-DKTDEC',))
             if c['kv_lat'] > 0:
                 sl = np.maximum(np.abs(np.clip(dg.host.pos[:, 2], -1, 1)), 1e-10)
                 self.kvf = cp.asarray(np.maximum(0.01, sl * np.arccosh(20.0 / sl) * 2.0 / np.arccosh(40.0)))
@@ -416,7 +419,7 @@ class Ocean:
             self.k['ocn_hmix'](*grid_dims(g.N), (i32(g.N), i32(self.L), self.h, self.T, self.S, self.hml, self.taum, self.q_acc, self.fw_acc,
                                                  self.sun_acc) + self.eos() + (R(c['S_ref']), R(ALPHA_REF), R(c['rho']), R(c['cw']),
                                                  R(c['m_kt']), R(c['n_kt']), R(c['hml_min']), R(c['hmax']), R(c['dTmin']), R(c['sw_R']),
-                                                 R(c['sw_z1']), R(c['sw_z2']), R(dt), R(c['kv']), self._land(), R(c['ml_sub']), self.kvf if self.kvf is not None else NULL))
+                                                 R(c['sw_z1']), R(c['sw_z2']), R(dt), R(c['kv']), self._land(), R(c['ml_sub']), self.kvf if self.kvf is not None else NULL) + ((self.kdec,) if self.kdec is not None else ()))
             if self.Tz is not None:                            # (#441) the moving layers' water into the class of its density
                 self.k['ocn_classes'](*grid_dims(g.N), (i32(g.N), i32(self.L), i32(self.K), self.h, self.T, self.S, self.Tz) + self.eos()
                                       + (R(c['S_ref']), R(c['hmin']), R(271.0), self._land(), self.wx, self._Tn, self._Sn, R(c['iso_top']), self.Sz))

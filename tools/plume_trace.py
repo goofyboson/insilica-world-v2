@@ -16,7 +16,7 @@ def relax():
     T0 = w.sea.T[0]; T0[...] = cp.where(m, T0 + r * (Tobs - T0), T0)
 for d in range(30):
     w.step(day); relax()
-ph.k['air_column'] = w.dg.kernel('air_column', 'air.cu', (f'-DNL={L}', '-DVAPDIAG'))
+ph.k['air_column'] = w.dg.kernel('air_column', 'air.cu', tuple(ph.defs) + ('-DVAPDIAG',))
 ph.dgo = cp.zeros((52 * L + 48, g.N))   # (every VAPDIAG row, the deep plume's to 51L + 46)
 lat = np.degrees(g.lat); A = g.areaCell; sea = ~land & (np.abs(lat) < 10)
 def qs(T, p):

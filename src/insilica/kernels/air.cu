@@ -2561,6 +2561,12 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
       else if (P.ent_zone > 0) P.ent_m = P.ent_zone;
       real qx[LMAX], xs = 0;
       real lt[4], Gl[LMAX], Dl_[LMAX], Fs_[4 * LMAX], Tq_[2 * LMAX], rpo_ = 0;
+#ifdef SHLAT
+      // (#603, compiled only when on: -DSHLAT) lat_det's shedding on the way and stab_edge's edges for the shallow cumulus only (shal_; the ascent ent_sh
+      // gives it): a shallow cloud field's mass thins with height as its many small clouds stop (Siebesma et al. 2003; de Rooy & Siebesma 2008), a
+      // deep tower carries its mass to its top (the IFS's organized detrainment: Bechtold et al. 2014). On every plume they cooled the tropics' 300 hPa by 3.4 K
+      const real stab_ = P.stab_edge; P.stab_edge = 0;
+#endif
 #ifdef VAPDIAG
       real ptd_ = 0, tpo_[3 * LMAX];
       for (int k = 0; k < 3 * LMAX; k++) tpo_[k] = 0;
@@ -2593,6 +2599,9 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
       // column at 61 S, the plume's mass grew ~e^15 and its vapor's books overflowed)
       if (P.ent_sh > 0 && !(P.sort_b > 0) && kd >= 0 && pcb_ - ptd_ < P.sh_dp && (P.hyb_n <= 0 || kd >= KZ(P, L))) {
         P.ent_m = P.ent_sh;
+#ifdef SHLAT
+        P.stab_edge = stab_;
+#endif
 #ifdef VAPDIAG
         for (int k = 0; k < 3 * LMAX; k++) tpo_[k] = 0;
         plume_ascent(bot, mu, th, th0d, q0d, pi_, P, A, kd, thp, qc, q, qx, lt, &G, &FZ, false, &ptd_, Gl, P.det_l > 0 ? Dl_ : (real*)0, tpo_, P.sort_b > 0 ? Fs_ : (real*)0, P.lat_pl > 0 ? Tq_ : (real*)0, P.c0_pl > 0 ? &rpo_ : (real*)0);
@@ -2605,6 +2614,9 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
         xs = 0;
         for (int k = 0; k <= bot; k++) xs += qx[k];
       }
+#ifdef SHLAT
+      P.stab_edge = stab_;
+#endif
       // deep_dp (H3, #362): the deep plume is deep, its cloud (from where its root saturates, lifted dry, to its top) at least deep_dp, as the IFS
       // calls an updraft deep only over 200 hPa of cloud (Bechtold et al. 2008); a shallower one is left to the shallow plume. Without it 77% of
       // the hybrid deep plume's mass stopped within ~50 hPa of cloud base at NCEP's state (#361), by the closure's A / rise of near-neutral stops
@@ -2826,7 +2838,11 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
           // air's vapor and its retained condensate as vapor: the condensate evaporates there (move_mass books its latent heat into that layer),
           // and any surplus over saturation condenses again as the layer's cloud
           real shed_ = 0;
+#ifdef SHLAT
+          if (shal_ && P.lat_det > 0 && !cu && cloudy && kd < bot - 1 && pcb_ > ptd_ + 1) {
+#else
           if (P.lat_det > 0 && !cu && cloudy && kd < bot - 1 && pcb_ > ptd_ + 1) {
+#endif
             const real Mt = mc * G, lr = det / G, qa2 = qc + (cond_ - cond) / G, span = pcb_ - ptd_;
             real ms_[LMAX], ptk = 0;
             for (int k = 0; k <= kd; k++) ptk += P.grav * mu[k];

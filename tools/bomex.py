@@ -7,7 +7,12 @@ hourly profiles. Args: state out.npz hours [k=v ...]"""
 import sys, numpy as np, cupy as cp
 from insilica.world import World
 from insilica.atmosphere import PAR_ORDER as PO_
-w = World(n=4, preset=sys.argv[1][7:]) if sys.argv[1].startswith('preset:') else World.load(sys.argv[1]);   # (#394: preset:<name> builds a fresh world, e.g. earth10h9's finer zone)
+DEFS_ = [d for a in sys.argv[4:] if a.startswith('defs=') for d in a[5:].split(',')]   # (defs=-DX,-DY, #603: compile-time switches added to the state's preset)
+XD_ = None
+if DEFS_:
+    from insilica.world import savefile; from insilica.cases import PRESETS
+    XD_ = dict(physics=dict(air_defs=list(PRESETS[savefile.read(sys.argv[1])[0]['preset']]['air']['physics'].get('air_defs') or []) + DEFS_))
+w = World(n=4, preset=sys.argv[1][7:]) if sys.argv[1].startswith('preset:') else World.load(sys.argv[1], params=XD_);   # (#394: preset:<name> builds a fresh world, e.g. earth10h9's finer zone)
 g = w.grid; L = w.L; ph = w.physics; w.dynamics = False
 w.core.nu4dt = 0.0                                              # (no dynamics: no viscous smoothing in the exchange)
 HOURS = float(sys.argv[3])
@@ -19,6 +24,7 @@ WSC = 1.0                                                       # (wscale=x: the
 SUBS = 'up'                                                     # (subs=mc, #394: subsidence as hyb_remap moves air, monotonized-central slabs; up: upwind between layer means)
 SFX = 0                                                         # (sfx=1, #383: BOMEX's prescribed surface fluxes, as the LES's)
 for kv in sys.argv[4:]:
+    if kv.startswith('defs='): continue
     if kv.startswith('ptop='): PTOP = float(kv[5:]); continue
     if kv.startswith('sfx='): SFX = float(kv[4:]); continue
     if kv.startswith('subs='): SUBS = kv[5:]; continue
@@ -133,9 +139,12 @@ def forcing():
             outk = cp.concatenate([m_ * ((X[:-1] - sl[:-1] * (1 - fj) / 2) - X[:-1]), cp.zeros((1, g.N))], 0)
             D += (inn - outk) / hh / w.dt
     else:
-        for k in range(1, L):                                   # (subsidence: w < 0, upwind from the layer above)
-            dz = cp.maximum(zk[k - 1] - zk[k], 1.0)
-            dth[k] = -W_[k] * (w.theta[k - 1] - w.theta[k]) / dz; dq[k] = -W_[k] * (w.q[k - 1] - w.q[k]) / dz
+        zu, tu, qu = zk[0].copy(), w.theta[0].copy(), w.q[0].copy()   # (subsidence: w < 0, upwind from the nearest layer above that holds air:
+        for k in range(1, L):                                   # #603: the many-layer presets keep theta classes of 265-300 K at their ~1 hPa floor mass
+            full = hh[k] * G > 500.0                            # right above the zone, and taking those as the air above chilled the cloud layer 5-9 K)
+            dz = cp.maximum(zu - zk[k], 1.0)
+            dth[k] = cp.where(full, -W_[k] * (tu - w.theta[k]) / dz, 0.0); dq[k] = cp.where(full, -W_[k] * (qu - w.q[k]) / dz, 0.0)
+            zu, tu, qu = cp.where(full, zk[k], zu), cp.where(full, w.theta[k], tu), cp.where(full, w.q[k], qu)
     dth += R_                                                   # (BOMEX's cooling is of thl, applied to theta)
     dq += Q_
     if GCSS:                                                    # (#394) the GCSS longwave: net upward flux at each interface from the cloud water
@@ -164,7 +173,7 @@ def forcing():
         w.q[-1] = cp.where(SEL, w.q[-1] + w.dt * (Et - ph.evap) / hh[-1], w.q[-1])
         w.theta[-1] = cp.where(SEL, w.theta[-1] + w.dt * (Ht - Hm) / (CP * hh[-1] * ((pb_[-1] - hh[-1] * G / 2) / 1e5) ** KAP), w.theta[-1])
 # --- the per-process books (driftbud4's), one region
-ph.k['air_column'] = w.dg.kernel('air_column', 'air.cu', (f'-DNL={L}', '-DVAPDIAG', '-DHEATDIAG'))
+ph.k['air_column'] = w.dg.kernel('air_column', 'air.cu', tuple(ph.defs) + ('-DVAPDIAG', '-DHEATDIAG'))   # (#603: with the preset's own air_defs, left out before)
 ph.dgo = cp.zeros((53 * L + 48, g.N))
 ST = ['forcing', 'surface', 'radiate', 'col 0-1 pre-heat', 'col 1-2 heat+cond', 'col 2-3 cross/ML', 'col 3-7 deep plume', 'col 7-8 shallow',
       'col 8-9 rain evap', 'col 9-end + exchange', 'remap+exchange', 'mix', 'other']

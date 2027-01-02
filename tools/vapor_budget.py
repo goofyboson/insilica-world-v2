@@ -16,7 +16,7 @@ STAGES = ['surface evaporation', 'clouds, large-scale rain', 'crossing', 'plume 
 
 def main(path, days=10.0):
     w = World.load(path); g = w.grid; p = w.physics; L = w.L
-    p.k['air_column'] = w.dg.kernel('air_column', 'air.cu', (f'-DNL={L}', '-DVAPDIAG'))
+    p.k['air_column'] = w.dg.kernel('air_column', 'air.cu', tuple(p.defs) + ('-DVAPDIAG',))
     base = 5 * L - 2
     p.dgo = cp.zeros((max(base + 30 * L + 16, 52 * L + 48), g.N))   # (the shallow plume's four rows, then each layer's mass at the ten points; every VAPDIAG row, the deep plume's to 51L + 46)
     lat = np.degrees(g.lat); A = g.areaCell; land = w.land.get() > 0.5

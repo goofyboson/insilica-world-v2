@@ -31,7 +31,7 @@ def main(path, days=10.0, observed=False, spin=30, pars=(), up=0):
             T0 = w.sea.T[0]; T0[...] = cp.where(msk, T0 + r * (Tobs - T0), T0)
         for _ in range(spin):
             w.step(day, graph=False); relax()
-    p.k['air_column'] = w.dg.kernel('air_column', 'air.cu', (f'-DNL={L}', '-DVAPDIAG', '-DHEATDIAG'))
+    p.k['air_column'] = w.dg.kernel('air_column', 'air.cu', tuple(p.defs) + ('-DVAPDIAG', '-DHEATDIAG'))
     base = 5 * L - 2
     p.dgo = cp.zeros((52 * L + 48, g.N))   # (every VAPDIAG row, the deep plume's to 51L + 46)
     cp_, Lv, p0, kap = float(p.p['cp']), 2.5e6, 1e5, float(p.p['kappa'])

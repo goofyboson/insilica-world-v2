@@ -809,7 +809,30 @@ __device__ void plume_ascent(int bot, const real* mu, const real* th, real th0, 
       const real Tb_ = tp * FPOW(pt / P.p0, P.kappa);
       if (Tb_ > 160 && qp >= (real)qsat_a((fast)Tb_, (fast)pt, P.ice_air)) w2 = P.pw0 * P.pw0;
     }
+#ifdef EDGEK
+    // (#606, compiled only when on: -DEDGEK) the hybrid's classes at their floor mass (1 hPa) are no air of their own: the plume crosses them untested and
+    // leaves nothing there, and an interface lies between the layers that hold air (over 5 hPa), no colder than the air under it. With stab_edge alone
+    // plumes stopped in the floor-mass classes: 57 g/kg of vapor in one of them in RIDGE
+    auto thin = [&](int k_) { return P.hyb_n > 0 && k_ > 0 && k_ < bot && P.grav * mu[k_] < (real)500; };
+    if (thin(k)) {
+      pt -= P.grav * mu[k];
+      lift(pt);
+      if (Tq) { Tq[k] = tp; Tq[LMAX + k] = qp; }
+      if (Fs) { Fs[k] = Fc_; Fs[LMAX + k] = tp; Fs[2 * LMAX + k] = qp; Fs[3 * LMAX + k] = lc_; }
+      continue;
+    }
+    int ku = k - 1, kl = k + 1;
+    while (ku > 0 && thin(ku)) ku--;
+    while (kl < bot && thin(kl)) kl++;
+    real a = tstar(k, L, P), b = k > 0 ? tstar(ku, L, P) : (real)0;
+    if (P.hyb_n > 0) {
+      if (k < bot) a = fmax(a, fmin(th[kl], th[k]));
+      if (k > 0) b = fmax(b, th[k]);
+    }
+#else
+    const int ku = k - 1;
     real a = tstar(k, L, P), b = k > 0 ? tstar(k - 1, L, P) : (real)0;
+#endif
     // stab_edge (#374): an interface is no colder than the air below it (a stable column's theta rises across each one): the transition layer's
     // top is fixed at 305 K, but in BOMEX's columns the air there is ~308 K and the layer above averages 312 K; the plume, tested against
     // 305 K there and in that layer's lower part, passed the trade inversion to ~630 hPa (#373). (The bottom edge at most the layer's own theta)
@@ -977,8 +1000,8 @@ __device__ void plume_ascent(int bot, const real* mu, const real* th, real th0, 
     pt -= P.grav * mu[k];
     lift(pt);
     if (Tq) { Tq[k] = tp; Tq[LMAX + k] = qp; }
-    if (Fs) { if (!sortb(tp * (vf(qp) - ld()) - b * vf(qe_(k - 1)), pt, true)) break; Fs[k] = Fc_; Fs[LMAX + k] = tp; Fs[2 * LMAX + k] = qp; Fs[3 * LMAX + k] = lc_; continue; }
-    if (!(P.pw0 > 0 && w2 >= 0) && !(tp * (vf(qp) - ld()) > b * vf(qe_(k - 1)))) break;   // not through the interface above (#356: with pw0, its w^2 decides)
+    if (Fs) { if (!sortb(tp * (vf(qp) - ld()) - b * vf(qe_(ku)), pt, true)) break; Fs[k] = Fc_; Fs[LMAX + k] = tp; Fs[2 * LMAX + k] = qp; Fs[3 * LMAX + k] = lc_; continue; }
+    if (!(P.pw0 > 0 && w2 >= 0) && !(tp * (vf(qp) - ld()) > b * vf(qe_(ku)))) break;   // not through the interface above (#356: with pw0, its w^2 decides)
   }
   if (lt) {                                     // what freezes between 0 and -40 C (to where it stops, if sooner), that band's depth in pressure, the energy
     if (q0c >= 0 && q40 < 0) { q40 = qd; p40 = pt; }

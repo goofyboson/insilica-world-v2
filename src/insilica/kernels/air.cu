@@ -1808,7 +1808,14 @@ extern "C" __global__ void air_column(int N, int L_in, const real* par, int mode
   // q_shape (#112): the air at the surface holds the bottom layer's vapor at its relative humidity there, as the radiation
   // spreads it (uniform relative humidity through the layer), not the deep layer's mean
   real qa = qb;
+#ifdef QSEVEN
+  // (#604, compiled only when on: -DQSEVEN) the hybrid's bottom layer (~130 m) is well mixed: its vapor is even with height and its relative humidity
+  // rises, so the exchange's profile (taken at z_r inside the layer, #550) meets the layer's own vapor, as surface_layer's stability does; spread at an
+  // even relative humidity, a rule for the deep mixed layer, the surface air read ~0.7 g/kg (5%) too moist and the sea gave ~10% too little vapor
+  if (moist && P.q_shape > 0 && !(P.bl_q > 0) && !(P.hyb_n > 0)) {
+#else
   if (moist && P.q_shape > 0 && !(P.bl_q > 0)) {   // (bl_q: the vapor is even, the surface air holds the layer's mean)
+#endif
     real qsl, dqsl;
     layer_cap(bot, mu, th[bot], P, qsl, dqsl, cloudy ? gx : (real*)0);
     const real qss = qsat(Tsa, ps);

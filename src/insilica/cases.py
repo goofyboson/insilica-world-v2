@@ -2082,3 +2082,7 @@ for _a in ('earth10hzvwk05ouqclswmsvzqotdahkciaguk', 'ridge_k05uqclswmsvzqdhkcgu
     # ocean, where 1.25 changed little): at 0.5 the summer's mixed layers were 11 m at 50-60 N (WOA23 ~17) and 19 m at 60-50 S (~58)
     if PRESETS[_a].get('ocean'):
         PRESETS[_a + 'cwk'] = dict(PRESETS[_a + 'cw'], ocean=dict(PRESETS[_a + 'cw']['ocean'], m_kt=1.25))
+    # (#604) the surface exchange meets the bottom layer's own vapor (QSEVEN), and a plume meets no interface colder than the air under it (stab_edge, #374):
+    # over the zone lie classes of 265-300 K at their floor mass, whose edges let every plume through the zone's top, its vapor left in one layer at ~760 hPa
+    _k = _a + ('cwk' if PRESETS[_a].get('ocean') else 'cw')
+    PRESETS[_k + 'e'] = _rv(_k, phy=dict(stab_edge=1.0, air_defs=list(PRESETS[_k]['air']['physics']['air_defs']) + ['-DQSEVEN']))
